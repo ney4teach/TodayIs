@@ -125,7 +125,7 @@ const wallpaperEditor = (() => {
     motionFrame = 0;
     if (!moving) return;
     const {stage,strength,mirror} = moving;
-    const amount = Math.min(12,Math.min(innerWidth,innerHeight)*.02)*strength/100;
+    const amount = Math.min(24,Math.min(innerWidth,innerHeight)*.03)*strength/100;
     stage.style.setProperty('--parallax-x',pointer.x*amount*(mirror?-1:1)+'px');
     stage.style.setProperty('--parallax-y',pointer.y*amount+'px');
   }
@@ -146,12 +146,12 @@ const wallpaperEditor = (() => {
   reducedMotion.addEventListener('change',draw);
 
   function drawParallax(background,address,settings) {
-    const scene = settings.parallax && address && !reducedMotion.matches ? getScene(address) : null;
+    const enabled = settings.parallax && settings.parallaxStrength > 0 && address && !reducedMotion.matches;
+    const scene = enabled ? getScene(address) : null;
     const layers = scene?.layers;
-    const enabled = Boolean(layers && settings.parallaxStrength);
     draft?.updateParallax?.(scene);
     let stage = background.firstElementChild;
-    if (!enabled) {
+    if (!scene) {
       if (stage) stage.hidden = true;
       if (moving) resetPointer();
       moving = null;
@@ -163,11 +163,14 @@ const wallpaperEditor = (() => {
       stage.append(el('div','wallpaper-parallax-background'),el('div','wallpaper-parallax-foreground'));
       background.append(stage);
     }
-    if (stage.scene !== scene) {
-      stage.firstElementChild.style.backgroundImage = 'url('+JSON.stringify(layers.background)+')';
-      stage.lastElementChild.style.backgroundImage = 'url('+JSON.stringify(layers.foreground)+')';
-      stage.scene = scene;
-      pointer = {x:0,y:0};
+    if (stage.address !== address || stage.layers !== layers) {
+      stage.firstElementChild.style.backgroundImage = 'url('+JSON.stringify(layers?.background ?? address)+')';
+      stage.lastElementChild.style.backgroundImage = layers ? 'url('+JSON.stringify(layers.foreground)+')' : '';
+      stage.lastElementChild.hidden = !layers;
+      stage.classList.toggle('has-depth',Boolean(layers));
+      if (stage.address !== address) pointer = {x:0,y:0};
+      stage.address = address;
+      stage.layers = layers;
     }
     stage.hidden = false;
     moving = {stage,strength:settings.parallaxStrength,mirror:settings.mirror};
@@ -191,8 +194,8 @@ const wallpaperEditor = (() => {
         : 'Сжатая копия. Чтобы восстановить качество, добавьте исходное фото.';
       if (draft.photoQuality.textContent!==status) draft.photoQuality.textContent = status;
     }
-    const layered = drawParallax(background,address,settings);
-    background.style.backgroundImage = address && !layered ? 'url('+JSON.stringify(address)+')' : '';
+    const animated = drawParallax(background,address,settings);
+    background.style.backgroundImage = address && !animated ? 'url('+JSON.stringify(address)+')' : '';
     background.style.backgroundPosition = (settings.mirror ? 100-settings.x : settings.x)+'% '+settings.y+'%';
     const zoom = settings.zoom/100 * (1+settings.blur/110);
     background.style.transform = `translate(${(50-settings.x)*(zoom-1)}%, ${(50-settings.y)*(zoom-1)}%) scale(${zoom*(settings.mirror?-1:1)}, ${zoom})`;
@@ -470,13 +473,14 @@ const wallpaperEditor = (() => {
       const requested = session.item.settings.parallax;
       const reduced = reducedMotion.matches;
       const status = reduced ? 'Анимация отключена системной настройкой уменьшения движения.'
-        : scene?.pending ? 'Анализируем фото…'
+        : !session.item.settings.parallaxStrength ? 'Увеличьте силу параллакса, чтобы увидеть движение.'
+        : scene?.pending ? 'Анализируем глубину. Движение уже видно при перемещении курсора.'
         : scene?.layers ? 'Подвигайте курсором, чтобы увидеть глубину.'
-        : 'Передний план не удалось выделить. Фото останется статичным.';
+        : 'Подвигайте курсором, чтобы увидеть сдвиг всего фона.';
       parallaxOptions.hidden = !requested;
       if (requested && parallaxStatus.textContent!==status) parallaxStatus.textContent = status;
       const strength = sliders.get('parallaxStrength').slider;
-      strength.disabled = !requested || !(scene?.layers || reduced);
+      strength.disabled = !requested;
     };
     function update() {
       const next = session.item.settings;

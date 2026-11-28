@@ -39,7 +39,7 @@ dialog[data-view=wallpaper-editor]::backdrop { background: transparent; backdrop
 
 #wallpaper-parallax {
   position: absolute;
-  inset: -2.5%;
+  inset: calc(-3vmin - 1px);
   background-position: inherit;
 }
 #wallpaper-parallax > div {
@@ -47,16 +47,14 @@ dialog[data-view=wallpaper-editor]::backdrop { background: transparent; backdrop
   inset: 0;
   background: center / cover no-repeat;
   background-position: inherit;
+  transform: translate(var(--parallax-x, 0px), var(--parallax-y, 0px));
   will-change: transform;
 }
-.wallpaper-parallax-background {
+#wallpaper-parallax.has-depth > .wallpaper-parallax-background {
   transform: translate(
     calc(var(--parallax-x, 0px) * -.35),
     calc(var(--parallax-y, 0px) * -.35)
   );
-}
-.wallpaper-parallax-foreground {
-  transform: translate(var(--parallax-x, 0px), var(--parallax-y, 0px));
 }
 .wallpaper-parallax-options:not([hidden]) { display: grid; gap: 4px; }
 .wallpaper-parallax-status { margin: 0; color: var(--muted); }
