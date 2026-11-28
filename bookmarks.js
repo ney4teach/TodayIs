@@ -102,7 +102,7 @@ function deleteBookmarkButton(item, isTheme) {
 
 function bookmarkTile(node, openFolder, editTile) {
   const title = node.title || node.url || 'Без названия';
-  const tile = editTile || (node.url ? link('', node.url) : btn(title, '', () => openFolder(node.id)));
+  const tile = editTile || (node.url ? link('', node.url) : btn(title, '', event => openFolder(node.id, event)));
   tile.className = 'bookmark-tile';
   tile.title = title;
   const mark = el('span', 'bookmark-mark');
@@ -153,7 +153,7 @@ function renderBookmarks(container) {
     const back = btn('Назад в родительскую папку', '‹', () => {
       bookmarkTrail.pop();
       drawOne('bookmarks');
-    }, 'mini');
+    }, 'mini bookmark-folder-back');
     header.firstChild.replaceWith(back);
   }
   container.append(header);
@@ -169,9 +169,10 @@ function renderBookmarks(container) {
   for (const [name, ratio] of [['square', 1], ['wide', 2.5], ['tall', 0.5]]) {
     grid.style.setProperty('--' + name, Math.min(count, Math.ceil(Math.sqrt(count * ratio))));
   }
-  for (const node of children) grid.append(bookmarkTile(node, id => {
+  for (const node of children) grid.append(bookmarkTile(node, (id, event) => {
     bookmarkTrail.push(id);
     drawOne('bookmarks');
+    if (event.detail === 0) container.querySelector('.bookmark-folder-back')?.focus();
   }));
   container.append(grid);
 }

@@ -104,7 +104,11 @@ jobs:
             const page = await context.newPage();
             await page.goto('chrome-extension://' + new URL(worker.url()).hostname + '/newtab.html');
             const card = page.locator('#board [data-id="bookmarks"]');
-            await card.getByRole('button', {name:'Добавить сайт в тему «Работа»', exact:true}).hover();
+            const add = card.getByRole('button', {name:'Добавить сайт в тему «Работа»', exact:true});
+            await add.waitFor();
+            if (await add.evaluate(button => getComputedStyle(button).opacity) !== '1') {
+              throw new Error('Кнопка добавления должна быть видна без наведения.');
+            }
             await card.screenshot({path:'todayis-bookmarks.png',animations:'disabled'});
           } finally {
             await context.close();
