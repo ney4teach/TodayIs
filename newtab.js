@@ -214,41 +214,115 @@ function activityBreakdown(rows) {
   return {groups,total};
 }
 
-function activityRing(groups,total) {
-  const mosaic=el('span','activity-mosaic');
-  mosaic.setAttribute('aria-hidden','true');
-  const visible=groups.filter(group=>group.time>0).sort((a,b)=>b.time-a.time);
-  let x=0, y=0, width=100, height=100, remaining=total;
-  for (const [index,group] of visible.entries()) {
-    const block=el('span','activity-mosaic-block');
-    block.style.setProperty('--tile-color',`var(--activity-${group.tone})`);
-    const fraction=group.time/remaining;
-    const vertical=index%2===0;
-    const blockWidth=vertical?width*fraction:width;
-    const blockHeight=vertical?height:height*fraction;
-    Object.assign(block.style,{left:x+'%',top:y+'%',width:blockWidth+'%',height:blockHeight+'%'});
-    mosaic.append(block);
-    if (vertical) { x+=blockWidth; width-=blockWidth; }
-    else { y+=blockHeight; height-=blockHeight; }
-    remaining-=group.time;
-  }
-  const source=clockActivityImages[state.clock.activityCenter];
-  if (source) {
+function activityGroups(groups) {
+  return groups.filter(group=>group.time>0).sort((a,b)=>b.time-a.time);
+}
+
+function activityRing(groups,total,center=state.clock.activityCenter) {
+  const ring=el('span','activity-ring');
+  ring.setAttribute('aria-hidden','true');
+  const svgNode=(tag,attributes)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for (const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
+    return node;
+  };
+  const svg=svgNode('svg',{viewBox:'0 0 120 120'});
+  const rotor=svgNode('g',{class:'activity-rotor'});
+  svg.append(svgNode('circle',{class:'activity-track',cx:60,cy:60,r:46}),rotor);
+  ring.append(svg);
+  let start=0;
+  const segments=groups.map(group=>{
+    const sweep=360*group.time/total;
+    const mark=svgNode('circle',{class:'activity-segment',cx:60,cy:60,r:46,pathLength:360});
+    mark.style.setProperty('--arc','var(--activity-'+group.tone+')');
+    if (groups.length>1) {
+      const gap=Math.min(7,sweep*.3);
+      mark.setAttribute('stroke-dasharray',(sweep-gap)+' '+(360-sweep+gap));
+      mark.setAttribute('transform','rotate('+(start+gap/2-90)+' 60 60)');
+    }
+    rotor.append(mark);
+    const segment={group,start,end:start+sweep,mark};
+    start+=sweep;
+    return segment;
+  });
+  if (clockActivityImages[center]) {
     const image=el('img','activity-center-image');
-    image.dataset.center=state.clock.activityCenter;
-    image.src=source;
+    image.src=clockActivityImages[center];
     image.alt='';
     image.draggable=false;
-    if (state.clock.activityCenter==='mascot') {
-      const peek=el('span','activity-peek');
-      peek.append(image);
-      const largest=mosaic.querySelector('.activity-mosaic-block');
-      if (largest) largest.append(peek);
-    } else {
-      mosaic.append(image);
-    }
+    ring.append(image);
   }
-  return mosaic;
+  return {ring,rotor,segments};
+}
+
+function activityDial(groups,total,readout,initialTone) {
+  const {ring,rotor,segments}=activityRing(groups,total);
+  if (!segments.length) return {ring};
+  ring.classList.add('activity-dial');
+  const wrapAngle=angle=>((angle%360)+360)%360;
+  let angle=0, drag=null;
+  function turn(next) {
+    angle=next;
+    rotor.style.transform='rotate('+angle+'deg)';
+  }
+  function update(segment) {
+    if (readout.dataset.tone===segment.group.tone) return;
+    for (const item of segments) item.mark.classList.toggle('selected',item===segment);
+    const {group}=segment;
+    readout.dataset.tone=group.tone;
+    readout.querySelector('.activity-selection-name').textContent=group.name;
+    readout.querySelector('.activity-selection-time').textContent=duration(group.time);
+    readout.querySelector('.activity-selection-share').textContent=activityShare(group.time,total)+' от общего времени';
+  }
+  function select(segment,rest=angle) {
+    const target=-(segment.start+segment.end)/2;
+    turn(rest+wrapAngle(target-rest+180)-180);
+    update(segment);
+  }
+  function pointerAngle(event) {
+    const box=ring.getBoundingClientRect();
+    return Math.atan2(event.clientX-box.left-box.width/2,box.top+box.height/2-event.clientY)*180/Math.PI;
+  }
+  function atMarker(rotation=angle) {
+    const position=wrapAngle(-rotation);
+    return segments.find(segment=>position<segment.end) ?? segments[0];
+  }
+  select(segments.find(segment=>segment.group.tone===initialTone) ?? segments[0]);
+  if (segments.length>1) {
+    ring.classList.add('activity-dial-interactive');
+    ring.addEventListener('pointerdown',event=>{
+      if (!event.isPrimary || event.button!==0) return;
+      const segment=segments.find(segment=>segment.mark===event.target);
+      if (!segment) return;
+      drag={id:event.pointerId,point:pointerAngle(event),segment,travel:0,time:event.timeStamp,speed:0};
+      ring.setPointerCapture(event.pointerId);
+      ring.classList.add('dragging');
+    });
+    ring.addEventListener('pointermove',event=>{
+      if (event.pointerId!==drag?.id) return;
+      const point=pointerAngle(event);
+      const delta=wrapAngle(point-drag.point+180)-180;
+      drag.speed=drag.speed*.65+.35*delta/Math.max(8,event.timeStamp-drag.time);
+      drag.point=point;
+      drag.time=event.timeStamp;
+      drag.travel+=Math.abs(delta);
+      turn(angle+delta);
+      update(atMarker());
+    });
+    function finish(event) {
+      if (event.pointerId!==drag?.id) return;
+      const released=event.type==='pointerup';
+      const flick=released && drag.travel>=4 && event.timeStamp-drag.time<80;
+      const rest=angle+(flick?Math.max(-115,Math.min(115,drag.speed*120)):0);
+      const segment=released && drag.travel<4 ? drag.segment : atMarker(rest);
+      drag=null;
+      ring.classList.remove('dragging');
+      select(segment,rest);
+    }
+    ring.addEventListener('pointerup',finish);
+    ring.addEventListener('lostpointercapture',finish);
+  }
+  return {ring,select:index=>select(segments[index])};
 }
 
 const activityPeriods = [
@@ -263,13 +337,20 @@ function duration(ms) {
   if (minutes < 60) return minutes+' мин';
   return Math.floor(minutes/60)+' ч'+(minutes%60?' '+minutes%60+' мин':'');
 }
+function activityShare(time,total) {
+  const share=100*time/total;
+  return share<1?'<1%':Math.round(share)+'%';
+}
+function activityPreview(groups,total,value) {
+  const copy=el('span','activity-copy');
+  copy.append(el('strong','',value),el('small','','на сайтах'));
+  return [activityRing(activityGroups(groups),total).ring,copy];
+}
 function paintActivity(button) {
   const rows=activityData?.summaries[1];
   const {groups,total}=activityBreakdown(rows || []);
   const value=rows?duration(total):'—';
-  const copy=el('span','activity-copy');
-  copy.append(el('strong','',value),el('small','','на сайтах'));
-  button.replaceChildren(activityRing(groups,total,value),copy);
+  button.replaceChildren(...activityPreview(groups,total,value));
   button.title='Время на сайтах за последние 24 часа · '+value;
   button.setAttribute('aria-label',button.title+'. Открыть категории и сайты');
 }
@@ -289,7 +370,9 @@ function activityDetails() {
   }
   const report=el('div','activity-report');
   report.id='activity-report';
-  fields.append(periods,report);
+  const status=el('span','activity-status');
+  status.setAttribute('role','status');
+  fields.append(periods,status,report);
   paintActivityReport();
 }
 function paintActivityReport() {
@@ -304,9 +387,16 @@ function paintActivityReport() {
   const [, , label]=activityPeriods.find(([days])=>days===activityPeriod);
   const hero=el('div','activity-summary'), copy=el('div','activity-summary-copy');
   const value=rows?duration(total):'—';
-  copy.setAttribute('aria-live','polite');
   copy.append(el('small','',label),el('strong','',value));
-  hero.append(activityRing(groups,total,value),copy);
+  const status=fields.querySelector('.activity-status');
+  const announcement=label+' · '+value;
+  if (status.textContent!==announcement) status.textContent=announcement;
+  const selection=el('div','activity-selection');
+  selection.append(el('span','activity-selection-name'),el('strong','activity-selection-time'),el('small','activity-selection-share'));
+  const visible=activityGroups(groups);
+  const {ring,select}=activityDial(visible,total,selection,report.querySelector('.activity-selection')?.dataset.tone);
+  hero.append(copy,ring);
+  if (total) hero.append(selection);
   report.replaceChildren(hero);
   if (rows && activityPeriod>1 && activityData.now-activityData.since<activityPeriod*86400000) {
     const since=new Date(activityData.since).toLocaleDateString('ru-RU',{day:'numeric',month:'long',year:'numeric'});
@@ -317,13 +407,13 @@ function paintActivityReport() {
     report.append(el('p','activity-note muted',message));
     return;
   }
-  for (const group of groups.filter(group=>group.time).sort((a,b)=>b.time-a.time)) {
+  for (const [index,group] of visible.entries()) {
     const section=el('details','activity-group');
     section.dataset.name=group.name;
     section.style.setProperty('--arc',`var(--activity-${group.tone})`);
     const head=el('summary','activity-heading');
-    const share=100*group.time/total;
-    head.append(el('span','activity-key',group.name),el('strong','',duration(group.time)),el('small','',share<1?'<1%':Math.round(share)+'%'));
+    head.append(el('span','activity-key',group.name),el('strong','',duration(group.time)),el('small','',activityShare(group.time,total)));
+    head.addEventListener('click',()=>select(index));
     section.append(head);
     section.open=expanded.has(group.name);
     for (const [host,time] of group.sites) {
@@ -364,9 +454,7 @@ function clockFields() {
   preview.append(card);
   renderClock(inside);
   const {groups,total}=activityBreakdown([['github.com',4800000],['youtube.com',2880000],['t.me',1920000]]);
-  const copy=el('span','activity-copy');
-  copy.append(el('strong','',duration(total)),el('small','','на сайтах'));
-  inside.querySelector('.activity-button').replaceChildren(activityRing(groups,total),copy);
+  inside.querySelector('.activity-button').replaceChildren(...activityPreview(groups,total,duration(total)));
   preview.append(el('small','clock-preview-caption','Пример данных активности'));
   for (const button of inside.querySelectorAll('button')) button.disabled=true;
   fields.append(preview);
@@ -405,18 +493,8 @@ function clockFields() {
   });
   choices('На диаграмме','activityCenter',clockActivityCenters.map(([value,label])=>[value,value==='none'?'Без изображения':label]),value=>{
     const sample=el('span','clock-image-sample');
-    if (value==='none') {
-      const {groups,total}=activityBreakdown([['github.com',50],['youtube.com',30],['t.me',20]]);
-      const mosaic=activityRing(groups,total);
-      mosaic.querySelector('.activity-peek,.activity-center-image')?.remove();
-      sample.append(mosaic);
-    } else {
-      const image=el('img');
-      image.src=clockActivityImages[value];
-      image.alt='';
-      image.draggable=false;
-      sample.append(image);
-    }
+    const {groups,total}=activityBreakdown([['github.com',50],['youtube.com',30],['t.me',20]]);
+    sample.append(activityRing(activityGroups(groups),total,value).ring);
     return sample;
   });
   const group=el('fieldset','clock-city-choices');

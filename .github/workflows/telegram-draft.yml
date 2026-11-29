@@ -53,7 +53,7 @@ jobs:
           });
           if (!response.ok) throw new Error('GitHub не вернул версию расширения.');
           const data = await response.json();
-          if (process.env.SCREENSHOT === 'auto' && !/^clock\/activity(?:-|$)/.test(data.head?.ref || '')) process.exit(0);
+          if (process.env.SCREENSHOT === 'auto' && !/^(?:clock\/activity(?:-|$)|codex\/clock-activity-ring$)/.test(data.head?.ref || '')) process.exit(0);
           if (source[1] && (data.head?.repo?.full_name !== 'ney4teach/TodayIs' || !/^[a-f0-9]{40}$/.test(data.head.sha))) {
             throw new Error('Выберите PR из ветки репозитория Today Is.');
           }
@@ -99,10 +99,10 @@ jobs:
             await page.locator('[data-page="widgets"]').click();
             await page.locator('[data-page="clock"]').click();
             await page.locator('#dialog #close').click();
-            await page.locator('.activity-button .activity-mosaic').waitFor();
+            await page.locator('.activity-button :is(.activity-segment,.activity-mosaic)').first().waitFor();
             await page.locator('.activity-button').click();
             const dialog = page.locator('#dialog');
-            const total = dialog.locator('.activity-summary strong');
+            const total = dialog.locator('.activity-summary-copy strong');
             await total.filter({hasText: /^1\sч 22\sмин$/}).waitFor();
             await dialog.getByRole('button', {name: 'Месяц', exact: true}).click();
             await total.filter({hasText: /^10\sч 45\sмин$/}).waitFor();
@@ -110,19 +110,8 @@ jobs:
             await total.filter({hasText: /^8\sч 55\sмин$/}).waitFor();
             await dialog.locator('summary').filter({hasText: 'Работа и учёба'}).click();
             await dialog.getByText('github.com', {exact: true}).waitFor();
-            await dialog.locator('#close').click();
-            await page.locator('#dock button').last().click();
-            await page.locator('[data-page="widgets"]').click();
-            await page.locator('[data-page="clock"]').click();
-            await dialog.locator('input[name="clock-face"][value="analog"]').check();
-            await dialog.locator('.clock-settings-preview .clock-dial').waitFor();
-            await dialog.locator('input[name="clock-activityCenter"][value="mascot"]').check();
-            await dialog.locator('.clock-settings-preview .activity-peek').waitFor();
-            await page.screenshot({
-              path: 'todayis-activity.png',
-              animations: 'disabled',
-              style: '#panel, #dock {filter:blur(6px) brightness(.65)}',
-            });
+            if (await dialog.locator('.activity-selection-name').count()) await dialog.locator('.activity-selection-name').filter({hasText: 'Работа и учёба'}).waitFor();
+            await dialog.screenshot({path: 'todayis-activity.png', animations: 'disabled'});
           } finally {
             await context.close();
           }
