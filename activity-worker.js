@@ -1,3 +1,5 @@
+importScripts('smart-home-model.js','smart-home-worker.js');
+
 const DAY = 86400000;
 const KEY = 'siteActivity';
 const ALARM = 'site-activity-minute';

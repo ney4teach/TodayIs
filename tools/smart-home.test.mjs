@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { createContext,runInContext } from 'node:vm';
+
+const scripts = ['smart-home-model.js','smart-home-worker.js'].map(file => readFileSync(new URL('../'+file,import.meta.url),'utf8'));
+const extension = 'chrome-extension://today-is/newtab.html';
+const trusted = {id:'today-is',url:extension,frameId:0};
+
+function storage() {
+  const data = new Map();
+  return {data,get:async key => Object.fromEntries([[key,data.get(key)]]),
+    set:async values => Object.entries(values).forEach(([key,value]) => data.set(key,value)),
+    remove:async keys => [keys].flat().forEach(key => data.delete(key))};
+}
+
+function worker() {
+  let listener, opened, grant = true, result = 'DONE', status = 200;
+  const requests = [], local = storage(), session = storage();
+  const type = 'devices.capabilities.on_off';
+  const context = createContext({URL,URLSearchParams,TextEncoder,AbortSignal,AbortController,crypto,btoa,
+    navigator:{locks:{request:async (_,fn) => fn()}},
+    chrome:{runtime:{id:'today-is',getURL:() => extension,onMessage:{addListener:fn => {listener = fn}}},
+      permissions:{contains:async () => grant,remove:async () => {grant = false}},storage:{local,session},
+      tabs:{create:async ({url}) => {opened = new URL(url)}}},
+    fetch:async (url,options) => {
+      requests.push([url,options]);
+      if (url === 'https://oauth.yandex.ru/token') return Response.json({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600});
+      if (url.endsWith('/user/info')) return Response.json({status:'ok',ignored:'sensitive-fixture',devices:[{
+        id:'lamp',name:'Лампа',type:'devices.types.light',capabilities:[{type,state:{value:false}}]
+      }]});
+      return Response.json({status:'ok',devices:[{id:'lamp',capabilities:[{type,
+        state:{instance:'on',action_result:{status:result}}}]}]},{status});
+    }
+  });
+  scripts.forEach(source => runInContext(source,context));
+  const send = (op,params = {}) => new Promise(resolve => listener({type:'smart-home',op,...params},trusted,resolve));
+  return {listener,send,session,local,requests,context,get opened(){return opened},
+    set result(value){result=value},set status(value){status=value},get grant(){return grant}};
+}
+
+test('OAuth PKCE, минимальные права и очистка при отключении',async () => {
+  const app = worker(), client = '0'.repeat(32);
+  assert.equal(app.listener({type:'smart-home',op:'status'},{...trusted,frameId:1},assert.fail),undefined);
+  assert.equal(app.listener({type:'smart-home',op:'status'},{...trusted,url:'https://example.org/'},assert.fail),undefined);
+  assert.equal(app.listener({type:'smart-home',op:'status'},{...trusted,id:'other'},assert.fail),undefined);
+  const {ticket} = await app.send('begin',{client});
+  const params = app.opened.searchParams;
+  assert.equal(app.opened.origin,'https://oauth.yandex.ru');
+  assert.equal(params.get('redirect_uri'),'https://oauth.yandex.ru/verification_code');
+  assert.equal(params.get('scope'),'iot:view iot:control');
+  assert.equal(params.get('code_challenge_method'),'S256');
+  assert.equal((await app.send('finish',{ticket:'wrong',code:'1234567'})).error,'restart');
+  assert.equal(app.requests.length,0);
+  assert.equal((await app.send('finish',{ticket,code:'1234567'})).connected,true);
+  const request = app.requests[0][1];
+  assert.equal(createHash('sha256').update(request.body.get('code_verifier')).digest('base64url'),params.get('code_challenge'));
+  assert.equal(request.body.has('client_secret'),false);
+  assert.equal(request.redirect,'error');
+  assert.equal(request.credentials,'omit');
+  assert.doesNotMatch(JSON.stringify([...app.session.data]),/fixture-refresh|verifier/);
+  assert.doesNotMatch(JSON.stringify([...app.local.data]),/fixture-access/);
+  assert.doesNotMatch(JSON.stringify(await app.send('catalog')),/fixture-access|sensitive-fixture/);
+  await app.send('disconnect');
+  assert.equal(app.session.data.size,0);
+  assert.equal(app.local.data.size,0);
+  assert.equal(app.grant,false);
+  assert.equal((await app.send('catalog')).error,'disconnected');
+});
+
+test('Команды ограничены каталогом, статусом Яндекса и текущим сеансом',async () => {
+  const app = worker();
+  await app.session.set({smartHomeYandexSession:{token:'fixture-access',expires:Date.now()+60000}});
+  await app.send('catalog');
+  assert.equal((await app.send('action',{key:'scenario:../lamp',instance:'run'})).error,'invalid');
+  assert.equal((await app.send('action',{key:'device:lamp',instance:'on',value:'true'})).error,'invalid');
+  assert.equal(app.requests.length,1);
+  app.result = 'ERROR';
+  assert.equal((await app.send('action',{key:'device:lamp',instance:'on',value:true})).error,'action');
+  app.status = 401;
+  assert.equal((await app.send('action',{key:'device:lamp',instance:'on',value:true})).error,'expired');
+  assert.equal(app.session.data.size,0);
+  assert.equal(runInContext(`smartHomeModel.streamUrl({value:{protocol:'hls',stream_url:'https://yandex.net.evil.example/video'}})`,app.context),'');
+  assert.equal(runInContext(`smartHomeModel.streamUrl({value:{protocol:'hls',stream_url:'https://stream.yandex.net/live.m3u8'}})`,app.context),'https://stream.yandex.net/live.m3u8');
+});
