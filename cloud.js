@@ -1,7 +1,7 @@
 'use strict';
 
 const cloudKey = 'gntdCloudProfile';
-let cloudStatus = '', cloudTimer, cloudBusy = false;
+let cloudStatus = '', cloudAuthError = '', cloudTimer, cloudBusy = false;
 let telegramAvailable = false, telegramAvailability;
 const cloudLock = fn => navigator.locks.request('gntd-write', fn);
 const cloudAccount = async () => (await chrome.storage.local.get(cloudKey))[cloudKey];
@@ -81,9 +81,18 @@ async function authorize(provider, link=false) {
   const start=new URL('/login/'+provider,GNTD_CLOUD_ORIGIN);
   start.search=new URLSearchParams({id:chrome.runtime.id,challenge});
   if (link) start.searchParams.set('link','1');
-  const result=await chrome.identity.launchWebAuthFlow({url:start.href,interactive:true});
-  const target=new URL(result);
-  if (target.origin+target.pathname!==chrome.identity.getRedirectURL('cloud') || !target.searchParams.has('ticket')) throw Error('Вход отменён');
+  let target;
+  try {
+    const result=await chrome.identity.launchWebAuthFlow({url:start.href,interactive:true});
+    if (result) target=new URL(result);
+  } catch(e) {
+    if (provider!=='telegram') throw e;
+  }
+  if (!target || target.origin+target.pathname!==chrome.identity.getRedirectURL('cloud') || !target.searchParams.has('ticket')) {
+    throw Error(provider==='telegram'
+      ? 'Telegram не вернул подтверждение. Если окно закрылось, попробуйте войти по номеру телефона. Если запрос не приходит, проверьте выбранный аккаунт в Telegram и повторите позже.'
+      : 'Вход отменён');
+  }
   return {ticket:target.searchParams.get('ticket'),verifier};
 }
 async function signIn(provider) {
@@ -119,7 +128,7 @@ async function signOut() {
     } catch(e) {
       if (e.status!==401 || Object.keys(patch.set).length || patch.remove.length) throw e;
     }
-    await chrome.storage.local.remove(cloudKey); cloudStatus='';
+    await chrome.storage.local.remove(cloudKey); cloudStatus=''; cloudAuthError='';
   });
   await refresh();
 }
@@ -130,10 +139,15 @@ async function renderCloud() {
   const account=await cloudAccount();
   if(summary){summary.textContent=account?[account.label,cloudStatus||providerLabels[accountProvider(account)]].join(' · '):'Вход в облачный профиль';return}
   section.replaceChildren();
-  const action=(label,fn)=>{
+  const action=(label,fn,auth=false)=>{
     const button=btn(label,label,async()=>{
       section.inert=true;
-      try { await fn(); } catch(e) { cloudStatus=e.message; toast(e.message); }
+      if (auth) cloudAuthError='';
+      try { await fn(); } catch(e) {
+        if (auth) cloudAuthError=e.message;
+        else cloudStatus=e.message;
+        toast(e.message);
+      }
       finally { section.inert=false; await renderCloud(); }
     });
     section.append(button);
@@ -156,15 +170,20 @@ async function renderCloud() {
     action('Синхронизировать сейчас',syncCloud);
     action('Обновить вход',()=>signIn(provider));
     if (account.telegramLinked) section.append(el('small','','Telegram привязан к этому профилю.'));
-    else if (telegramAvailable && provider==='yandex') action('Привязать Telegram',()=>linkTelegram(account));
+    else if (telegramAvailable && provider==='yandex') action('Привязать Telegram',()=>linkTelegram(account),true);
     action('Выйти из аккаунта',signOut);
   } else {
     section.append(el('small','','Войдите, чтобы перенести настройки на другое устройство.'));
     action('Войти через Яндекс ID',()=>signIn('yandex'));
     if (telegramAvailable) {
-      action('Войти через Telegram',()=>signIn('telegram'));
+      action('Войти через Telegram',()=>signIn('telegram'),true);
       section.append(el('small','','Уже есть профиль Яндекса? Войдите через Яндекс и привяжите Telegram в настройках аккаунта.'));
     }
+  }
+  if (cloudAuthError) {
+    const error=el('small','',cloudAuthError);
+    error.setAttribute('role','status');
+    section.append(error);
   }
   if (cloudStatus) {
     const status=el('small','',cloudStatus); status.setAttribute('role','status'); section.append(status);
