@@ -27,7 +27,7 @@ try {
   }}),demoData);
   await page.getByRole('button', { name: 'Настройки', exact: true }).click();
   await page.locator('[data-page="account"]').click();
-  if (telegram) await page.getByText('Яндекс ID и Telegram · Вход через Telegram', { exact:true }).waitFor();
+  if (telegram) await page.locator('.cloud-profile').waitFor();
   else await page.getByRole('button', { name: 'Войти через Яндекс ID' }).waitFor();
   await page.getByRole('button', { name: 'Скачать настройки' }).waitFor();
   await page.locator('dialog[open]').evaluate(dialog => {

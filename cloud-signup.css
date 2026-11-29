@@ -9,3 +9,21 @@
 .cloud-signup-note{margin:0;color:var(--muted);font-size:.8em;line-height:1.6}
 .cloud-signup [role=status]{font-size:.9em;line-height:1.5;color:var(--muted)}
 @media(max-width:520px){.cloud-signup{padding:20px 0}.cloud-signup-actions{grid-template-columns:1fr}}
+.cloud-profile{max-width:520px;margin:0 auto;border:1px solid var(--line);border-radius:24px;overflow:hidden;background:var(--field)}
+.cloud-profile-cover{display:block;width:100%;height:130px;object-fit:cover}
+.cloud-profile-body{padding:0 24px 24px}
+.cloud-profile-avatar{display:grid;place-items:center;width:76px;height:76px;margin-top:-38px;position:relative;border:4px solid var(--field);border-radius:50%;background:var(--accent);color:var(--ink);font-size:1.8em;font-weight:750}
+.cloud-profile-name{font-size:1.45em;line-height:1.25;margin:16px 0 6px;overflow-wrap:anywhere}
+.cloud-profile-providers{margin:0;color:var(--muted);font-size:.9em}
+.cloud-profile-form{display:grid;gap:10px;margin:24px 0}
+.cloud-profile-form label{font-weight:650}
+.cloud-profile-form input{width:100%;box-sizing:border-box;min-width:0;min-height:46px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--field);color:var(--ink);font:inherit}
+.cloud-profile-form small,.cloud-profile-connections p{font-size:.85em;color:var(--muted);line-height:1.5}
+.cloud-profile-form button{min-height:46px;border-radius:24px;border:1px solid var(--line);background:var(--accent);color:#fff;font:inherit;font-weight:650;cursor:pointer}
+.cloud-profile-form :is(input,button):focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.cloud-profile-feedback{margin:0;font-size:.85em}.cloud-profile-feedback:empty{display:none}
+.cloud-profile-connections{border-top:1px solid var(--line);padding-top:20px;display:grid;gap:12px}
+.cloud-profile-connections h4,.cloud-profile-connections p{margin:0}
+.cloud-profile-connections .cloud-actions{display:flex;flex-wrap:wrap;gap:8px}
+.cloud-profile-connections .cloud-actions button{flex:1 1 150px;min-height:40px}
+@media(max-width:520px){.cloud-profile-body{padding:0 16px 20px}.cloud-profile-cover{height:105px}}

@@ -4,6 +4,7 @@ const cloudKey = 'gntdCloudProfile';
 let cloudStatus = '', cloudAuthError = '', cloudTimer, cloudBusy = false;
 let telegramAvailable = false, telegramAvailability;
 let telegramWaiting = false;
+let profileSaving = false;
 const cloudLock = fn => navigator.locks.request('gntd-write', fn);
 const cloudAccount = async () => (await chrome.storage.local.get(cloudKey))[cloudKey];
 const saveAccount = account => chrome.storage.local.set({[cloudKey]:account});
@@ -164,6 +165,9 @@ async function renderCloud() {
   const section=document.getElementById('cloud-settings');
   const summary=document.getElementById('cloud-summary');
   if (!section && !summary) return;
+  if (profileSaving) return;
+  if (section?.querySelector('.cloud-profile-form')?.contains(document.activeElement)) return;
+  if (section?.querySelector('.cloud-profile-form')?.contains(document.activeElement)) return;
   const account=await cloudAccount();
   const provider=account ? accountProvider(account) : 'yandex';
   const shared=account && sharedCloudProfile(account);
@@ -219,6 +223,44 @@ async function renderCloud() {
     const status=el('small','',cloudStatus); status.setAttribute('role','status'); section.append(status);
   }
   if (!account) renderCloudSignup(section);
+  else renderCloudProfile(section,account);
+}
+function renderCloudProfile(section, account) {
+  const actions=[...section.querySelectorAll('button')];
+  const statuses=[...section.querySelectorAll('[role="status"]')];
+  const name=state.tiles.greeting.nickname;
+  const card=el('div','cloud-profile');
+  const cover=el('img','cloud-profile-cover');
+  cover.src='wallpapers/horizon.svg'; cover.alt='';
+  const body=el('div','cloud-profile-body');
+  const avatar=el('span','cloud-profile-avatar',(name || account.label || 'T').slice(0,1).toLocaleUpperCase('ru'));
+  avatar.setAttribute('aria-hidden','true');
+  const title=el('h3','cloud-profile-name',name || 'Ваш профиль');
+  const shared=sharedCloudProfile(account);
+  const providers=el('p','cloud-profile-providers',shared ? 'Яндекс ID и Telegram' : providerLabels[accountProvider(account)]);
+  const form=el('form','cloud-profile-form');
+  const label=el('label','','Как к вам обращаться?'); label.htmlFor='profile-name';
+  const field=el('input'); field.id='profile-name'; field.name='nickname'; field.autocomplete='nickname'; field.maxLength=40; field.value=name; field.placeholder='Ваше имя или псевдоним';
+  const hint=el('small','','Это имя появится в виджете «Приветствие» и сохранится в вашем облачном профиле.'); hint.id='profile-name-hint';field.setAttribute('aria-describedby',hint.id);
+  const save=el('button','','Сохранить имя'); save.type='submit';
+  const result=el('p','cloud-profile-feedback');result.setAttribute('role','status');
+  form.append(label,field,hint,save,result);
+  form.onsubmit=async event=>{
+    event.preventDefault(); save.disabled=true; profileSaving=true;
+    const value=field.value.trim();
+    await change(next=>{next.tiles.greeting.nickname=value;});
+    if(state.tiles.greeting.nickname===value){
+      title.textContent=value || 'Ваш профиль';
+      avatar.textContent=(value || account.label || 'T').slice(0,1).toLocaleUpperCase('ru');
+      result.textContent='Имя сохранено';
+    }else result.textContent='Не удалось сохранить имя. Повторите попытку.';
+    save.disabled=false; profileSaving=false;
+  };
+  const connections=el('div','cloud-profile-connections');
+  connections.append(el('h4','','Вход и сохранение'),el('p','',shared ? 'Оба способа входа открывают один профиль.' : 'Подключён '+providerLabels[accountProvider(account)]));
+  const controls=el('div','cloud-actions'); controls.append(...actions);
+  connections.append(...statuses,controls);
+  body.append(avatar,title,providers,form,connections);card.append(cover,body);section.replaceChildren(card);
 }
 function renderCloudSignup(section) {
   const buttons=[...section.querySelectorAll('button')];
