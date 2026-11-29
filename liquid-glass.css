@@ -8,6 +8,13 @@ body {
   --glass-depth: rgb(0 0 0 / 26%);
   --glass-scrim: rgb(6 9 18 / 26%);
   --glass-muted: #c3c0cf;
+  --glass-control-fill: rgb(19 22 32 / 56%);
+  --glass-control-light: .70;
+  --glass-control-sheen: rgb(255 255 255 / 18%);
+  --glass-control-rim: rgb(236 241 255 / 40%);
+  --glass-control-glint: rgb(255 255 255 / 70%);
+  --glass-control-muted: #dedde8;
+  --glass-settings-scrim: rgb(6 9 18 / 14%);
 }
 
 body.light {
@@ -20,6 +27,13 @@ body.light {
   --glass-depth: rgb(29 38 65 / 16%);
   --glass-scrim: rgb(46 53 81 / 19%);
   --glass-muted: #555166;
+  --glass-control-fill: rgb(246 248 255 / 65%);
+  --glass-control-light: 1.15;
+  --glass-control-sheen: rgb(255 255 255 / 42%);
+  --glass-control-rim: rgb(255 255 255 / 76%);
+  --glass-control-glint: rgb(255 255 255 / 92%);
+  --glass-control-muted: #403c50;
+  --glass-settings-scrim: rgb(46 53 81 / 13%);
 }
 
 #board > .card,
@@ -81,6 +95,64 @@ dialog.bookmark-confirm::backdrop {
   backdrop-filter: blur(5px);
 }
 
+#dock,
+#dialog[data-view="settings"] {
+  --glass-blur: 7px;
+  --muted: var(--glass-control-muted);
+  --glass-control-background:
+    radial-gradient(ellipse at top left, var(--glass-control-sheen), transparent 68%),
+    radial-gradient(ellipse at bottom right, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
+    var(--glass-control-fill);
+  --glass-control-shadow:
+    inset 0 2px 2px -1px var(--glass-control-glint),
+    inset 2px 0 3px -2px var(--glass-control-glint),
+    inset -1px -1px 2px var(--glass-rim-shade),
+    0 8px 28px var(--glass-depth);
+  --glass-control-backdrop: saturate(155%) brightness(var(--glass-control-light)) blur(var(--glass-blur));
+  --glass-control-refraction: url("liquid-glass.svg#refraction") var(--glass-control-backdrop);
+  background: var(--glass-control-background);
+  border-color: var(--glass-control-rim);
+  box-shadow: var(--glass-control-shadow);
+  backdrop-filter: var(--glass-control-backdrop);
+  backdrop-filter: var(--glass-control-refraction);
+}
+
+#dock { --glass-blur: 4px; }
+
+#dialog[data-view="settings"]::backdrop {
+  background: var(--glass-settings-scrim);
+  backdrop-filter: blur(3px);
+}
+
+@media (max-width: 540px) {
+  #dock {
+    background: transparent;
+    backdrop-filter: none;
+  }
+
+  /* The drawer and button each need to sample the page behind them. */
+  #dock::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--glass-control-background);
+    backdrop-filter: var(--glass-control-backdrop);
+    backdrop-filter: var(--glass-control-refraction);
+  }
+
+  #dock .dock-drawer {
+    width: max-content;
+    background: var(--glass-control-background);
+    border-color: var(--glass-control-rim);
+    box-shadow: var(--glass-control-shadow);
+    backdrop-filter: var(--glass-control-backdrop);
+    backdrop-filter: var(--glass-control-refraction);
+  }
+}
+
 #board > .card input::placeholder {
   color: var(--muted);
   opacity: 1;
@@ -90,6 +162,7 @@ dialog.bookmark-confirm::backdrop {
   #board > .card,
   #dock,
   #dialog,
+  #dialog[data-view="settings"],
   dialog.bookmark-confirm,
   :is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
     background: var(--glass);
@@ -99,7 +172,18 @@ dialog.bookmark-confirm::backdrop {
   }
 
   #board > .card[data-id="greeting"] { color: var(--ink); }
+  #dock::before { content: none; }
+
+  @media (max-width: 540px) {
+    #dock .dock-drawer {
+      background: var(--glass);
+      border-color: currentColor;
+      box-shadow: none;
+      backdrop-filter: none;
+    }
+  }
 
   #dialog:not([data-view="wallpaper-editor"])::backdrop,
+  #dialog[data-view="settings"]::backdrop,
   dialog.bookmark-confirm::backdrop { backdrop-filter: none; }
 }

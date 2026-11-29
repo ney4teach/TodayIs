@@ -13,6 +13,7 @@ export async function captureLiquidGlass(context, output) {
   }));
 
   const page = await context.newPage();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(new URL('/newtab.html', worker.url()).href);
   await page.getByText('Составить план на неделю', { exact: true }).waitFor();
   await page.evaluate(async () => {
@@ -21,6 +22,7 @@ export async function captureLiquidGlass(context, output) {
     mark.alt = 'Today Is';
     await mark.decode();
     const brand = document.createElement('div');
+    brand.id = 'liquid-glass-preview-brand';
     brand.style.cssText = 'position:fixed;right:24px;bottom:20px;display:flex;align-items:center;gap:8px;font-weight:600';
     mark.width = mark.height = 24;
     brand.append(mark, 'Today Is');
@@ -29,6 +31,38 @@ export async function captureLiquidGlass(context, output) {
   const devtools = await context.newCDPSession(page);
   const { width, height } = page.viewportSize();
   await devtools.send('Emulation.setVisibleSize', { width, height });
-  const { data } = await devtools.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
-  await writeFile(output, Buffer.from(data, 'base64'));
+  const capture = () => devtools.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false });
+  const dock = page.locator('#dock');
+  const trigger = dock.locator('.dock-trigger');
+  if (await trigger.count()) await trigger.hover();
+  const settings = dock.getByRole('button', { name: 'Настройки', exact: true });
+  await settings.waitFor();
+  const { data: dockFrame } = await capture();
+
+  await page.locator('#liquid-glass-preview-brand').evaluate(brand => brand.remove());
+  await settings.click();
+  const dialog = page.locator('#dialog[data-view="settings"]');
+  await dialog.getByText('Оформление', { exact: true }).first().waitFor();
+  const appearance = dialog.locator('[data-page="appearance"]');
+  if (await appearance.count()) await appearance.click();
+  const { data: settingsFrame } = await capture();
+
+  const stripHeight = 76;
+  const screenshot = await page.evaluate(async ({ dockFrame, settingsFrame, width, height, stripHeight }) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height + stripHeight;
+    const ctx = canvas.getContext('2d');
+    const decode = async data => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      return img;
+    };
+    const [dock, settings] = await Promise.all([decode(dockFrame), decode(settingsFrame)]);
+    ctx.drawImage(settings, 0, 0);
+    ctx.drawImage(dock, 0, height - stripHeight, width, stripHeight, 0, height, width, stripHeight);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, { dockFrame, settingsFrame, width, height, stripHeight });
+  await writeFile(output, Buffer.from(screenshot, 'base64'));
 }
