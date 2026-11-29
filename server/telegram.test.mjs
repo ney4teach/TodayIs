@@ -44,8 +44,8 @@ test('Telegram sign-in and linking use verified identities and preserve existing
   const origin = 'http://127.0.0.1:'+server.address().port;
   const post = (path, body, token) => request(origin+path, { method:'POST', body:JSON.stringify(body),
     headers:token?{ Authorization:'Bearer '+token }:{} });
-  async function oauth(provider, code, { link=false, cookie=true }={}) {
-    const start = await request(origin+'/login/'+provider+'?'+new URLSearchParams({id,challenge,...(link?{link:'1'}:{})}),{redirect:'manual'});
+  async function oauth(provider, code, { link=false, cookie=true, poll=false }={}) {
+    const start = await request(origin+'/login/'+provider+'?'+new URLSearchParams({id,challenge,...(link?{link:'1'}:{}),...(poll?{transport:'poll'}:{})}),{redirect:'manual'});
     assert.equal(start.status,302);
     const authorize = new URL(start.headers.get('location'));
     if (provider==='telegram') {
@@ -57,6 +57,7 @@ test('Telegram sign-in and linking use verified identities and preserve existing
       redirect:'manual',headers:cookie?{cookie:start.headers.get('set-cookie').split(';')[0]}:{}
     });
     const location = callback.headers.get('location');
+    if (poll) return callback;
     if (!location) return callback;
     const target = new URL(location);
     assert.equal(target.origin,'https://'+id+'.chromiumapp.org');
@@ -70,6 +71,27 @@ test('Telegram sign-in and linking use verified identities and preserve existing
   };
 
   assert.deepEqual(await (await request(origin+'/auth/providers')).json(),{telegram:true});
+  const pollVerifier='p'.repeat(43);
+  assert.deepEqual(await (await post('/auth/telegram/result',{verifier:pollVerifier})).json(),{pending:true});
+  assert.equal((await post('/auth/telegram/result',{verifier:'invalid'})).status,400);
+  const pollPage=await oauth('telegram','polled',{poll:true});
+  assert.equal(pollPage.status,200);
+  assert.match(await pollPage.text(),/Telegram подтверждён/);
+  assert.deepEqual(await (await post('/auth/telegram/result',{verifier:pollVerifier})).json(),{pending:true});
+  // The test verifier predates the client's 43-character PKCE verifier.
+  const pollStart=await request(origin+'/login/telegram?'+new URLSearchParams({
+    id,challenge:createHash('sha256').update(pollVerifier).digest('base64url'),transport:'poll'
+  }),{redirect:'manual'});
+  await new Promise(resolve=>setTimeout(resolve,50));
+  assert.deepEqual(await (await post('/auth/telegram/result',{verifier:pollVerifier})).json(),{pending:true});
+  const pollState=new URL(pollStart.headers.get('location')).searchParams.get('state');
+  await request(origin+'/callback/telegram?'+new URLSearchParams({code:'phone',state:pollState}),{
+    redirect:'manual',headers:{cookie:pollStart.headers.get('set-cookie').split(';')[0]}
+  });
+  const proof=await (await post('/auth/telegram/result',{verifier:pollVerifier})).json();
+  assert.ok(proof.ticket);
+  assert.equal((await post('/session',{...proof,verifier:pollVerifier})).status,200);
+  assert.deepEqual(await (await post('/auth/telegram/result',{verifier:pollVerifier})).json(),{pending:true});
   const yandex = await session('yandex','original');
   const another = await session('yandex','another');
   const seed = {'gntd.theme':'light','gntd.widgetScale':95,'gntd.tasks.a':{id:'a',text:'Проверить вход'}};

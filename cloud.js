@@ -3,6 +3,7 @@
 const cloudKey = 'gntdCloudProfile';
 let cloudStatus = '', cloudAuthError = '', cloudTimer, cloudBusy = false;
 let telegramAvailable = false, telegramAvailability;
+let telegramWaiting = false;
 const cloudLock = fn => navigator.locks.request('gntd-write', fn);
 const cloudAccount = async () => (await chrome.storage.local.get(cloudKey))[cloudKey];
 const saveAccount = account => chrome.storage.local.set({[cloudKey]:account});
@@ -82,6 +83,32 @@ async function authorize(provider, link=false) {
   const start=new URL('/login/'+provider,GNTD_CLOUD_ORIGIN);
   start.search=new URLSearchParams({id:chrome.runtime.id,challenge});
   if (link) start.searchParams.set('link','1');
+  if (provider==='telegram') {
+    if (telegramWaiting) throw Error('Подтверждение Telegram уже ожидается. Завершите открытый вход.');
+    telegramWaiting=true;
+    try {
+      start.searchParams.set('transport','poll');
+      await chrome.tabs.create({url:start.href});
+      cloudAuthError='Ждём подтверждение Telegram до 10 минут. Подтвердите вход на телефоне и оставьте вкладку Today Is открытой.';
+      await renderCloud();
+      const deadline=Date.now()+600000;
+      while (Date.now()<deadline) {
+        await new Promise(resolve=>setTimeout(resolve,2000));
+        try {
+          const result=await api('/auth/telegram/result',null,{verifier});
+          if (result.ticket) {
+            cloudAuthError='';
+            return {ticket:result.ticket,verifier};
+          }
+        } catch(e) {
+          if (e.status && e.status<500) throw e;
+        }
+      }
+      throw Error('Время ожидания Telegram истекло. Начните вход заново.');
+    } finally {
+      telegramWaiting=false;
+    }
+  }
   let target;
   try {
     const result=await chrome.identity.launchWebAuthFlow({url:start.href,interactive:true});

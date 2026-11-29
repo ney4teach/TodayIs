@@ -85,7 +85,7 @@ export const server = http.createServer(async (req,res) => {
       }
       if (flows.size >= 5000) fail(429,'Повторите позже');
       const state = random(), cookie = random(), verifier = random();
-      flows.set(state,{id,challenge,cookie,verifier,provider,link,expires:Date.now()+600000});
+      flows.set(state,{id,challenge,cookie,verifier,provider,link,poll:provider==='telegram' && q.get('transport')==='poll',expires:Date.now()+600000});
       res.setHeader('Set-Cookie','gntd_flow='+cookie+'; Path=/callback/; HttpOnly; SameSite=Lax; Max-Age=600'+(local?'':'; Secure'));
       const target = new URL(p[0]);
       target.search = new URLSearchParams({client_id:client,redirect_uri:callback,response_type:'code',state,scope:p[3],code_challenge:digest(verifier),code_challenge_method:'S256'});
@@ -109,8 +109,22 @@ export const server = http.createServer(async (req,res) => {
       if (typeof sub !== 'string' || !sub) fail(502,'Профиль недоступен');
       const ticket = random();
       tickets.set(ticket,{owner:provider+'/'+sub,label:String(user.name||user.display_name||user.preferred_username||provider).slice(0,120),
-        provider,link:flow.link,challenge:flow.challenge,expires:Date.now()+60000});
+        provider,link:flow.link,poll:flow.poll,challenge:flow.challenge,expires:Date.now()+(flow.poll?600000:60000)});
+      if (flow.poll) {
+        res.setHeader('Content-Type','text/html; charset=utf-8');
+        res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
+        return res.end('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Telegram подтверждён — Today Is</title><h1>Telegram подтверждён</h1><p>Вернитесь на вкладку Today Is. Это окно можно закрыть.</p></html>');
+      }
       target.searchParams.set('ticket',ticket); return redirect(target);
+    }
+    if (req.method==='POST' && path==='/auth/telegram/result') {
+      const b=await body(req);
+      if (typeof b.verifier!=='string' || !/^[\w-]{43}$/.test(b.verifier)) fail(400,'Некорректное подтверждение');
+      const challenge=digest(b.verifier);
+      for (const [ticket,item] of tickets) {
+        if (item.poll && item.provider==='telegram' && item.challenge===challenge && item.expires>Date.now()) return json({ticket});
+      }
+      return json({pending:true});
     }
     if (req.method === 'POST' && path === '/session') {
       const b = await body(req), t = consume(tickets,b.ticket);
