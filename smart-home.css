@@ -21,7 +21,7 @@
 .smart-home-toolbar,.smart-home-tabs,.smart-home-actions {
   display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;
 }
-.smart-home-toolbar select {max-width:100%;flex:1 1 10rem}
+.smart-home-toolbar :is(select,.settings-select) {max-width:100%;flex:1 1 10rem}
 .smart-provider {color:var(--muted);margin-right:auto}
 .smart-home-tabs button[aria-pressed=true] {
   color:var(--soft);border-color:var(--soft);background:color-mix(in srgb,var(--accent) 14%,var(--field));
@@ -51,7 +51,9 @@
 }
 
 .smart-settings p {margin:0;overflow-wrap:anywhere}
-#dialog[data-view="settings"]:has(.smart-settings) {width:min(33rem,calc(100vw - 24px))}
+#dialog[data-view="settings"]:has(.smart-settings):not(:has(.settings-navigation)) {
+  width:min(33rem,calc(100vw - 24px));
+}
 .smart-settings a {color:var(--soft);text-decoration:underline;text-underline-offset:2px}
 .smart-settings-form:not([hidden]) {display:grid;gap:8px}
 .smart-settings-form button {justify-self:start}

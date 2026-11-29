@@ -376,8 +376,10 @@ const smartHome = (() => {
     }
 
     function render() {
-      const focused = shell.contains(document.activeElement) ? document.activeElement.dataset.smartFocus : '';
-      const value = focused && document.activeElement.matches('input,select') ? document.activeElement.value : null;
+      const active = document.activeElement;
+      const control = active.closest('.settings-select')?.querySelector('select') || active;
+      const focused = shell.contains(control) ? control.dataset.smartFocus : '';
+      const value = focused && control.matches('input,select') ? control.value : null;
       const reload = btn('Обновить устройства','Обновить',() => load());
       reload.dataset.smartFocus = 'refresh';
       toolbar.replaceChildren(el('span','smart-provider',provider.name),reload);
@@ -421,13 +423,14 @@ const smartHome = (() => {
         if (!sections.size) list.append(el('p','muted',filter === 'favorites' ? 'Отметьте звёздочкой устройства, группы или сценарии.' :
           filter === 'scenes' ? 'У этого аккаунта пока нет сценариев.' : 'В этом доме пока нет устройств.'));
       }
-      if (focused) {
+      if (focused) queueMicrotask(() => {
+        if (!live()) return;
         const replacement = [...shell.querySelectorAll('[data-smart-focus]')].find(node => node.dataset.smartFocus === focused);
         if (replacement) {
           if (value !== null && replacement.matches('input,select') && replacement.dataset.smartFocus !== 'home') replacement.value = value;
           replacement.focus({preventScroll:true});
         } else reload.focus({preventScroll:true});
-      }
+      });
     }
 
     dialog.addEventListener('close',cleanup,{once:true});
@@ -436,7 +439,7 @@ const smartHome = (() => {
     load();
     timer = setInterval(() => {
       if (!live()) cleanup();
-      else if (!document.hidden && !list.querySelector('input:focus,select:focus')) load(true);
+      else if (!document.hidden && !shell.querySelector('input:focus,select:focus,.settings-select-trigger[aria-expanded=true]')) load(true);
     },30000);
   }
 

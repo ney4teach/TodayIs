@@ -21,10 +21,22 @@ try {
   await mkdir(output,{recursive:true});
   await page.goto(new URL('newtab.html',base).href);
 
-  const settings = () => page.getByRole('button',{name:'Настройки',exact:true}).click();
+  async function settings() {
+    const dock = page.getByRole('button',{name:'Управление новой вкладкой',exact:true});
+    if (await dock.isVisible()) await dock.click();
+    await page.getByRole('button',{name:'Настройки',exact:true}).click();
+  }
   const widgets = () => page.getByRole('button',{name:'Виджеты',exact:false}).first().click();
   const smartSettings = () => page.getByRole('button',{name:'Настроить виджет «Умный дом»'}).click();
   const close = () => page.locator('#close').click();
+  async function chooseHome(value,name) {
+    const chooser = page.getByRole('combobox',{name:'Дом',exact:true});
+    if (await chooser.evaluate(node => node.tagName === 'SELECT')) await chooser.selectOption(value);
+    else {
+      await chooser.click();
+      await page.getByRole('option',{name,exact:true}).click();
+    }
+  }
 
   async function brand() {
     await page.evaluate(() => {
@@ -121,10 +133,10 @@ try {
   await page.getByText('Настольная лампа',{exact:true}).waitFor();
   assert.equal(await page.getByText('Кондиционер',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Все',exact:true}).click();
-  await page.getByLabel('Дом',{exact:true}).selectOption('summer');
+  await chooseHome('summer','Дача');
   await page.getByText('Свет на веранде',{exact:true}).waitFor();
   assert.equal(await page.getByText('Торшер',{exact:true}).count(),0);
-  await page.getByLabel('Дом',{exact:true}).selectOption('apt');
+  await chooseHome('apt','Квартира');
   page.once('dialog',request => request.accept());
   await page.getByRole('button',{name:'Запустить · Спокойной ночи'}).click();
   await page.getByText('Сценарий запущен.').waitFor();
