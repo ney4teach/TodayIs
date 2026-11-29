@@ -159,7 +159,7 @@
         const {items,aliases} = await snapshot(auth);
         const devices = new Map(items.filter(item => item.kind !== 'scenario').map(item => [item.key,item]));
         return {items:resolveFavorites(favorites,aliases).map(key => devices.get(key)).filter(Boolean).slice(0,3).map(item => ({
-          key:item.key, name:item.name, available:item.available, confirm:item.confirm,
+          key:item.key, name:item.name, artwork:item.artwork, available:item.available, confirm:item.confirm,
           power:item.controls.find(control => control.kind === 'power')?.value ?? null
         }))};
       }

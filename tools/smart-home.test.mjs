@@ -101,7 +101,7 @@ test('Карточка получает только избранные устр
   await app.local.set({smartHomeYandexFavorites:['scenario:scene','device:lamp','device:ghost','device:lamp']});
   const response = await app.send('quick');
   assert.deepEqual(JSON.parse(JSON.stringify(response.items)),[
-    {key:'device:lamp',name:'Лампа',available:true,confirm:false,power:false}
+    {key:'device:lamp',name:'Лампа',artwork:'bulb',available:true,confirm:false,power:false}
   ]);
   assert.equal((await app.send('quick')).items.length,1);
   assert.equal(app.requests.length,1);

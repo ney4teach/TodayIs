@@ -156,9 +156,9 @@ try {
   await page.getByRole('button',{name:'Включить · Торшер'}).waitFor();
   await page.getByRole('button',{name:'Включить · Торшер'}).click();
   await page.getByRole('button',{name:'Выключить · Торшер'}).waitFor();
-  await page.getByRole('button',{name:'Избранное · Настольная лампа'}).click();
+  await page.getByRole('button',{name:'Избранное · Чайник'}).click();
   await page.getByRole('button',{name:'Избранное',exact:true}).click();
-  await panel.getByText('Настольная лампа',{exact:true}).waitFor();
+  await panel.getByText('Чайник',{exact:true}).waitFor();
   assert.equal(await panel.getByText('Кондиционер',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Все',exact:true}).click();
   await chooseHome('summer','Дача');
@@ -211,6 +211,16 @@ try {
   const humidifier = pressed => quick.getByRole('button',{name:'Увлажнитель',exact:true,pressed});
   await humidifier(false).waitFor({timeout:3000});
   assert.equal(await quick.getByRole('button').count(),3);
+  const quickIcons = quick.locator('img');
+  await page.waitForFunction(() => {
+    const icons = [...document.querySelectorAll('.smart-home-quick img')];
+    return icons.length === 3 && icons.every(image => image.complete && image.naturalWidth > 0);
+  });
+  assert.deepEqual(await quickIcons.evaluateAll(images => images.map(image => image.getAttribute('src').split('/').at(-1))),
+    ['bulb.webp','kettle.webp','humidifier.webp']);
+  const header = await tile.locator('.smart-home-open').boundingBox();
+  assert.ok(header.y - (await tile.boundingBox()).y < 5);
+  assert.ok(header.height < 46);
   const quickRows = await quick.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
   assert.equal(quickRows[0],quickRows[1]);
   assert.ok(quickRows[2]>quickRows[1]);
@@ -233,7 +243,7 @@ try {
   await floorButton(true).waitFor();
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
   await page.getByRole('button',{name:'Избранное',exact:true}).click();
-  await page.getByRole('button',{name:'Избранное · Настольная лампа',pressed:true}).waitFor();
+  await page.getByRole('button',{name:'Избранное · Чайник',pressed:true}).waitFor();
   await close();
   for (const [theme,font,size] of [['dark','Segoe UI','xs'],['light','Verdana','sm'],['light','Verdana','xs'],['dark','Segoe UI','sm']]) {
     await page.evaluate(async ({theme,font,size}) => {
@@ -247,8 +257,11 @@ try {
       const tile = document.querySelector('[data-id=smartHome]');
       const buttons = [...tile.querySelectorAll('.smart-home-quick-device')];
       const width = tile.getBoundingClientRect().width;
+      const header = tile.querySelector('.smart-home-open');
       return (size === 'xs' ? width < 240 : width >= 360) && buttons.filter(node => node.offsetWidth).length === 3 &&
-        buttons.every(button => button.getBoundingClientRect().bottom <= tile.getBoundingClientRect().bottom);
+        header.getBoundingClientRect().bottom <= buttons[0].getBoundingClientRect().top &&
+        buttons.every(button => button.getBoundingClientRect().bottom <= tile.getBoundingClientRect().bottom &&
+          button.querySelector('img').offsetWidth >= 16 && button.querySelector('.smart-home-quick-name').offsetWidth > 0);
     },size);
     await tile.getByRole('button',{name:'Открыть умный дом'}).focus();
     await page.keyboard.press('Enter');

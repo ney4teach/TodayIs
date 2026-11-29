@@ -76,8 +76,18 @@ const smartHome = (() => {
     if (direct) button.setAttribute('aria-pressed',String(item.power));
     const indicator = el('span',direct ? 'smart-home-quick-switch' : 'smart-home-quick-arrow',direct ? '' : '›');
     indicator.setAttribute('aria-hidden','true');
-    button.append(el('span','smart-home-quick-name',item.name),indicator);
+    button.append(deviceImage(item.artwork),el('span','smart-home-quick-name',item.name),indicator);
     return button;
+  }
+
+  function deviceImage(artwork) {
+    const image = el('img');
+    image.src = 'icons/smart-home/devices/'+(artwork || 'hub')+'.webp';
+    image.alt = '';
+    image.width = 256;
+    image.height = 240;
+    image.decoding = 'async';
+    return image;
   }
 
   function external(label,href) {
@@ -396,13 +406,7 @@ const smartHome = (() => {
       const state = !item.available ? 'Недоступно' : power?.value === true ? 'Включено' :
         power?.value === false ? 'Выключено' : power ? 'Нет состояния' : '';
       if (item.kind !== 'scenario') {
-        const image = el('img');
-        image.src = 'icons/smart-home/devices/'+item.artwork+'.webp';
-        image.alt = '';
-        image.width = 256;
-        image.height = 240;
-        image.decoding = 'async';
-        visual.append(image);
+        visual.append(deviceImage(item.artwork));
       } else {
         visual.classList.add('smart-home-scene-art');
         visual.append(icon('smartHome'));
