@@ -218,7 +218,27 @@ async function renderCloud() {
   if (cloudStatus) {
     const status=el('small','',cloudStatus); status.setAttribute('role','status'); section.append(status);
   }
+  if (!account) renderCloudSignup(section);
 }
+function renderCloudSignup(section) {
+  const buttons=[...section.querySelectorAll('button')];
+  const statuses=[...section.querySelectorAll('[role="status"]')];
+  const card=el('div','cloud-signup');
+  const logo=el('img','cloud-signup-logo');
+  logo.src='icons/glass.svg'; logo.alt='Today Is'; logo.width=48; logo.height=48;
+  const title=el('h3','','Создайте бесплатный аккаунт');
+  const benefits=el('p','cloud-signup-benefits','Сохраняйте настройки, закладки и задачи в облаке. Ваша панель будет под рукой на любом устройстве.');
+  const actions=el('div','cloud-signup-actions');
+  for(const button of buttons) {
+    const telegram=button.textContent.includes('Telegram');
+    button.textContent=telegram?'Telegram':'Яндекс ID';
+    actions.append(button);
+  }
+  const note=el('p','cloud-signup-note','Уже есть аккаунт? Войдите привычным способом. Telegram можно привязать в настройках профиля.');
+  card.append(logo,title,benefits,actions,...statuses,note);
+  section.replaceChildren(card);
+}
+
 function initCloud() {
   if (!GNTD_CLOUD_ORIGIN) return;
   scheduleCloud(0);
