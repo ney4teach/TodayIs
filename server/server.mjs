@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, createHash } from 'node:crypto';
+import { telegramOrigin, telegramUser } from './telegram.mjs';
 
 const env = process.env;
 const origin = new URL(env.PUBLIC_ORIGIN).origin;
@@ -11,14 +12,19 @@ if (ids.some(id => !/^[a-p]{32}$/.test(id))) throw Error('Set EXTENSION_IDS');
 const db = new DatabaseSync(env.DB_PATH || 'profiles.sqlite');
 db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS profiles (owner TEXT PRIMARY KEY, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);`);
+CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS telegram_links (telegram TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE);`);
 const flows = new Map(), tickets = new Map();
 const random = () => randomBytes(32).toString('base64url');
 const digest = value => createHash('sha256').update(value).digest('base64url');
 const providers = {
   google: ['https://accounts.google.com/o/oauth2/v2/auth','https://oauth2.googleapis.com/token','https://openidconnect.googleapis.com/v1/userinfo','openid profile'],
-  yandex: ['https://oauth.yandex.ru/authorize','https://oauth.yandex.ru/token','https://login.yandex.ru/info?format=json','login:info']
+  yandex: ['https://oauth.yandex.ru/authorize','https://oauth.yandex.ru/token','https://login.yandex.ru/info?format=json','login:info'],
+  telegram: [telegramOrigin+'/auth',telegramOrigin+'/token',null,'openid profile']
 };
+const telegramEnabled = Boolean(env.TELEGRAM_CLIENT_ID && env.TELEGRAM_CLIENT_SECRET);
+const telegramFor = owner => db.prepare('SELECT telegram FROM telegram_links WHERE owner=?').get(owner)?.telegram;
+const linkedOwner = telegram => db.prepare('SELECT owner FROM telegram_links WHERE telegram=?').get(telegram)?.owner;
 function fail(status, message) { throw Object.assign(new Error(message), {status}); }
 function consume(map, key) {
   const item = map.get(key);
@@ -41,7 +47,7 @@ async function external(url, options) {
   if (!response.ok) fail(502, 'Провайдер не подтвердил вход');
   return response.json();
 }
-const allowed = /^gntd\.(order|hidden|tiles|theme|wall|engine|alignX|alignY|manage|track|trackName|weatherCity|(tasks|events|cities)\.[\w-]{1,150})$/;
+const allowed = /^gntd\.(order|hidden|tiles|theme|wall|engine|alignX|alignY|manage|track|trackName|weatherCity|widgetScale|bookmarkSource|bookmarkFolder|clock|musicTint|(tasks|events|cities|linkCategories|siteTiles)\.[\w-]{1,150})$/;
 function settings(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(data).some(k => !allowed.test(k))) fail(400, 'Некорректные настройки');
   return data;
@@ -59,8 +65,10 @@ export const server = http.createServer(async (req,res) => {
     const provider = path.split('/')[2] || '', p = Object.hasOwn(providers,provider) && providers[provider];
     const client = env[provider.toUpperCase()+'_CLIENT_ID'], secret = env[provider.toUpperCase()+'_CLIENT_SECRET'];
     const callback = origin+'/callback/'+provider;
+    if (req.method === 'GET' && path === '/auth/providers') return json({telegram:telegramEnabled});
     if (req.method === 'GET' && p && path === '/login/'+provider) {
       if (!client || !secret) fail(503,'Этот способ входа ещё не подключён');
+      const link = provider === 'telegram' && q.get('link') === '1';
       const id = q.get('id'), challenge = q.get('challenge');
       if (!/^[\w-]{43}$/.test(challenge || '')) fail(400,'Неверные параметры расширения');
       if (!ids.includes(id)) {
@@ -70,14 +78,14 @@ export const server = http.createServer(async (req,res) => {
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обновите Today Is для входа</title></head>
 <body><main><h1>Обновите Today Is для входа</h1>
-<p>Установите актуальную сборку со стабильным ID, чтобы войти через Яндекс ID.</p>
+<p>Установите актуальную сборку со стабильным ID, чтобы войти в свой профиль.</p>
 <p>Сохраните настройки в старой установке перед переходом.</p>
 <a href="https://github.com/ney4teach/TodayIs#обновление-с-прежней-установки">Скачать сборку и перенести настройки</a>
 </main></body></html>`);
       }
       if (flows.size >= 5000) fail(429,'Повторите позже');
       const state = random(), cookie = random(), verifier = random();
-      flows.set(state,{id,challenge,cookie,verifier,provider,expires:Date.now()+600000});
+      flows.set(state,{id,challenge,cookie,verifier,provider,link,expires:Date.now()+600000});
       res.setHeader('Set-Cookie','gntd_flow='+cookie+'; Path=/callback/; HttpOnly; SameSite=Lax; Max-Age=600'+(local?'':'; Secure'));
       const target = new URL(p[0]);
       target.search = new URLSearchParams({client_id:client,redirect_uri:callback,response_type:'code',state,scope:p[3],code_challenge:digest(verifier),code_challenge_method:'S256'});
@@ -88,24 +96,50 @@ export const server = http.createServer(async (req,res) => {
       if (flow.provider !== provider || !(req.headers.cookie||'').split(/;\s*/).includes('gntd_flow='+flow.cookie)) fail(400,'Повторите вход');
       const target = new URL('https://'+flow.id+'.chromiumapp.org/cloud');
       if (!q.get('code')) { target.searchParams.set('error','cancelled'); return redirect(target); }
-      const token = await external(p[1],{method:'POST',body:new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:client,client_secret:secret,redirect_uri:callback,code_verifier:flow.verifier})});
-      const user = await external(p[2],{headers:{Authorization:(provider==='google'?'Bearer ':'OAuth ')+token.access_token}});
-      const sub = provider==='google'?user.sub:user.id;
+      const params = new URLSearchParams({grant_type:'authorization_code',code:q.get('code'),client_id:client,redirect_uri:callback,code_verifier:flow.verifier});
+      const options = {method:'POST',body:params};
+      if (provider==='telegram') {
+        options.headers = {Authorization:'Basic '+Buffer.from(client+':'+secret).toString('base64')};
+        options.redirect = 'error';
+      } else params.set('client_secret',secret);
+      const token = await external(p[1],options);
+      const user = provider==='telegram' ? await telegramUser(token.id_token,client,external)
+        : await external(p[2],{headers:{Authorization:(provider==='google'?'Bearer ':'OAuth ')+token.access_token}});
+      const sub = provider==='yandex'?user.id:user.sub;
       if (typeof sub !== 'string' || !sub) fail(502,'Профиль недоступен');
       const ticket = random();
-      tickets.set(ticket,{owner:provider+'/'+sub,label:String(user.name||user.display_name||provider),challenge:flow.challenge,expires:Date.now()+60000});
+      tickets.set(ticket,{owner:provider+'/'+sub,label:String(user.name||user.display_name||user.preferred_username||provider).slice(0,120),
+        provider,link:flow.link,challenge:flow.challenge,expires:Date.now()+60000});
       target.searchParams.set('ticket',ticket); return redirect(target);
     }
     if (req.method === 'POST' && path === '/session') {
       const b = await body(req), t = consume(tickets,b.ticket);
-      if (typeof b.verifier !== 'string' || digest(b.verifier)!==t.challenge) fail(403,'Не удалось подтвердить вход');
+      if (t.link || typeof b.verifier !== 'string' || digest(b.verifier)!==t.challenge) fail(403,'Не удалось подтвердить вход');
+      const owner = t.provider==='telegram' ? linkedOwner(t.owner) || t.owner : t.owner;
       const token = random();
-      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),t.owner,Date.now()+90*86400000);
-      return json({token,owner:t.owner,label:t.label});
+      db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(digest(token),owner,Date.now()+90*86400000);
+      return json({token,owner,label:t.label,provider:t.provider});
     }
     const hash = digest((req.headers.authorization||'').replace(/^Bearer /,''));
     const session = db.prepare('SELECT owner FROM sessions WHERE hash=? AND expires>?').get(hash,Date.now());
     if (!session) fail(401,'Войдите снова');
+    if (req.method==='POST' && path==='/link/telegram') {
+      if (!session.owner.startsWith('yandex/')) fail(403,'Для привязки войдите через Яндекс ID');
+      const b = await body(req), t = consume(tickets,b.ticket);
+      if (!t.link || t.provider!=='telegram' || typeof b.verifier!=='string' || digest(b.verifier)!==t.challenge) fail(403,'Не удалось подтвердить привязку');
+      // Check the session again because it can be revoked while the request body is read.
+      if (!db.prepare('SELECT 1 FROM sessions WHERE hash=? AND expires>?').get(hash,Date.now())) fail(401,'Войдите снова');
+      const existingOwner = linkedOwner(t.owner);
+      if (existingOwner===session.owner) return json({telegramLinked:true});
+      if (existingOwner) fail(409,'Этот Telegram уже привязан к другому профилю Today Is');
+      if (telegramFor(session.owner)) fail(409,'К этому профилю уже привязан другой Telegram');
+      if (db.prepare('SELECT 1 FROM profiles WHERE owner=?').get(t.owner) ||
+          db.prepare('SELECT 1 FROM sessions WHERE owner=? AND expires>?').get(t.owner,Date.now())) {
+        fail(409,'У этого Telegram уже есть отдельный профиль Today Is');
+      }
+      db.prepare('INSERT INTO telegram_links VALUES(?,?)').run(t.owner,session.owner);
+      return json({telegramLinked:true});
+    }
     if (req.method==='DELETE' && path==='/session') {
       db.prepare('DELETE FROM sessions WHERE hash=?').run(hash); return json({});
     }
@@ -124,7 +158,7 @@ export const server = http.createServer(async (req,res) => {
         const encoded = JSON.stringify(data);
         if (Buffer.byteLength(encoded)>524288) fail(413,'Профиль превышает 512 КиБ');
         if (!row || encoded!==row.data) db.prepare('INSERT OR REPLACE INTO profiles VALUES(?,?)').run(session.owner,encoded);
-        db.exec('COMMIT'); return json({data});
+        db.exec('COMMIT'); return json({data,telegramLinked:Boolean(telegramFor(session.owner))});
       } catch(e) { db.exec('ROLLBACK'); throw e; }
     }
     fail(404,'Адрес не найден');

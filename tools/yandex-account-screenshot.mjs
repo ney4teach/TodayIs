@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 
 const extension = resolve(process.argv[2] || '.');
 const output = resolve(process.argv[3] || 'today-is-account.png');
+const telegram = process.argv[4] === 'telegram';
 const executablePath = process.env.TODAYIS_CHROME_BINARY;
 const context = await chromium.launchPersistentContext('', {
   ...(executablePath ? { executablePath } : { channel: 'chromium' }),
@@ -13,12 +14,14 @@ const context = await chromium.launchPersistentContext('', {
 });
 
 try {
+  if (telegram) await context.route('**/auth/providers', route => route.fulfill({ json:{ telegram:true } }));
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
   const page = await context.newPage();
   await page.goto(new URL('newtab.html', worker.url()).href);
   await page.getByRole('button', { name: 'Настройки', exact: true }).click();
   await page.locator('[data-page="account"]').click();
   await page.getByRole('button', { name: 'Войти через Яндекс ID' }).waitFor();
+  if (telegram) await page.getByRole('button', { name: 'Войти через Telegram' }).waitFor();
   await page.getByRole('button', { name: 'Скачать настройки' }).waitFor();
   await page.locator('dialog[open]').evaluate(dialog => {
     const logo = document.createElement('img');

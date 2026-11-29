@@ -49,11 +49,12 @@ jobs:
           });
           if (!response.ok) throw Error('GitHub не вернул версию расширения.');
           const { head } = await response.json();
-          if (process.env.SCREENSHOT === 'auto' && head?.ref !== 'codex/stable-unpacked-yandex-id') process.exit(0);
+          const telegram = head?.ref === 'codex/telegram-cloud-login';
+          if (process.env.SCREENSHOT === 'auto' && !telegram && head?.ref !== 'codex/stable-unpacked-yandex-id') process.exit(0);
           if (head?.repo?.full_name !== 'ney4teach/TodayIs' || !/^[a-f0-9]{40}$/.test(head.sha)) {
             throw Error('Выберите PR из ветки репозитория Today Is.');
           }
-          appendFileSync(process.env.GITHUB_OUTPUT, 'sha=' + head.sha + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'sha=' + head.sha + '\nscenario=' + (telegram ? 'telegram' : 'yandex') + '\n');
           NODE
       - uses: actions/checkout@v4
         if: steps.account.outputs.sha != ''
@@ -62,10 +63,12 @@ jobs:
           persist-credentials: false
       - name: Снять экран аккаунта
         if: steps.account.outputs.sha != ''
+        env:
+          ACCOUNT_SCENARIO: ${{ steps.account.outputs.scenario }}
         run: |
           npm install --no-save --no-package-lock playwright@1.58.2
           npx playwright install --with-deps chromium
-          node tools/yandex-account-screenshot.mjs . "$RUNNER_TEMP/today-is-account.png"
+          node tools/yandex-account-screenshot.mjs . "$RUNNER_TEMP/today-is-account.png" "$ACCOUNT_SCENARIO"
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}

@@ -2,9 +2,12 @@
 
 const cloudKey = 'gntdCloudProfile';
 let cloudStatus = '', cloudTimer, cloudBusy = false;
+let telegramAvailable = false, telegramAvailability;
 const cloudLock = fn => navigator.locks.request('gntd-write', fn);
 const cloudAccount = async () => (await chrome.storage.local.get(cloudKey))[cloudKey];
 const saveAccount = account => chrome.storage.local.set({[cloudKey]:account});
+const accountProvider = account => account.provider || account.owner.split('/')[0];
+const providerLabels = {yandex:'Яндекс ID', telegram:'Telegram', google:'Google'};
 const portable = key => key.startsWith('gntd.') && key !== 'gntd.weather' && key !== 'gntd.quote';
 const snapshot = data => Object.fromEntries(Object.entries(data).filter(([k]) => portable(k)));
 
@@ -43,8 +46,10 @@ function changes(account) {
   return {set,remove:Object.keys(account.base).filter(key=>!(key in current))};
 }
 async function exchange(account, payload, force=false) {
-  const {data}=await api('/profile',account.token,payload);
-  if (!force && JSON.stringify(data)===JSON.stringify(account.base) && JSON.stringify(snapshot(account.data))===JSON.stringify(data)) return;
+  const {data,telegramLinked}=await api('/profile',account.token,payload);
+  const linkChanged=typeof telegramLinked==='boolean' && telegramLinked!==account.telegramLinked;
+  if (linkChanged) account.telegramLinked=telegramLinked;
+  if (!force && !linkChanged && JSON.stringify(data)===JSON.stringify(account.base) && JSON.stringify(snapshot(account.data))===JSON.stringify(data)) return;
   const local=Object.fromEntries(Object.entries(account.data).filter(([k])=>!portable(k)));
   account.data={...local,...data};
   account.base=data;
@@ -70,15 +75,19 @@ async function syncCloud() {
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
 }
-async function signIn(provider) {
+async function authorize(provider, link=false) {
   const verifier=base64url(crypto.getRandomValues(new Uint8Array(32)));
   const challenge=base64url(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier)));
   const start=new URL('/login/'+provider,GNTD_CLOUD_ORIGIN);
   start.search=new URLSearchParams({id:chrome.runtime.id,challenge});
+  if (link) start.searchParams.set('link','1');
   const result=await chrome.identity.launchWebAuthFlow({url:start.href,interactive:true});
   const target=new URL(result);
   if (target.origin+target.pathname!==chrome.identity.getRedirectURL('cloud') || !target.searchParams.has('ticket')) throw Error('Вход отменён');
-  const session=await api('/session',null,{ticket:target.searchParams.get('ticket'),verifier});
+  return {ticket:target.searchParams.get('ticket'),verifier};
+}
+async function signIn(provider) {
+  const session=await api('/session',null,await authorize(provider));
   await cloudLock(async()=>{
     const old=await cloudAccount();
     if (old && old.owner!==session.owner) throw Error('Сначала выйдите из текущего аккаунта');
@@ -88,6 +97,16 @@ async function signIn(provider) {
     cloudStatus='Синхронизировано';
   });
   await refresh();
+}
+async function linkTelegram(account) {
+  const proof=await authorize('telegram',true);
+  await cloudLock(async()=>{
+    const current=await cloudAccount();
+    if (!current || current.token!==account.token) throw Error('Профиль изменился. Откройте настройки и повторите привязку.');
+    const {telegramLinked}=await api('/link/telegram',current.token,proof);
+    await saveAccount({...current,telegramLinked});
+    cloudStatus='Telegram привязан. Теперь оба способа входа открывают этот профиль.';
+  });
 }
 async function signOut() {
   await cloudLock(async()=>{
@@ -109,7 +128,7 @@ async function renderCloud() {
   const summary=document.getElementById('cloud-summary');
   if (!section && !summary) return;
   const account=await cloudAccount();
-  if(summary){summary.textContent=account?[account.label,cloudStatus||'Яндекс ID'].join(' · '):'Вход через Яндекс ID';return}
+  if(summary){summary.textContent=account?[account.label,cloudStatus||providerLabels[accountProvider(account)]].join(' · '):'Вход в облачный профиль';return}
   section.replaceChildren();
   const action=(label,fn)=>{
     const button=btn(label,label,async()=>{
@@ -123,14 +142,29 @@ async function renderCloud() {
     section.append(el('small','','Облачный сервер ещё не подключён.'));
     return;
   }
+  if (!telegramAvailability) {
+    telegramAvailability=api('/auth/providers',null,undefined,'GET').then(({telegram})=>{
+      if (telegram===true) {
+        telegramAvailable=true;
+        return renderCloud();
+      }
+    }).catch(()=>{});
+  }
   if (account) {
-    section.append(el('span','',account.label+' · '+(account.owner.startsWith('google/')?'Google':'Яндекс ID')));
+    const provider=accountProvider(account);
+    section.append(el('span','',account.label+' · '+providerLabels[provider]));
     action('Синхронизировать сейчас',syncCloud);
-    action('Обновить вход',()=>signIn(account.owner.split('/')[0]));
+    action('Обновить вход',()=>signIn(provider));
+    if (account.telegramLinked) section.append(el('small','','Telegram привязан к этому профилю.'));
+    else if (telegramAvailable && provider==='yandex') action('Привязать Telegram',()=>linkTelegram(account));
     action('Выйти из аккаунта',signOut);
   } else {
     section.append(el('small','','Войдите, чтобы перенести настройки на другое устройство.'));
     action('Войти через Яндекс ID',()=>signIn('yandex'));
+    if (telegramAvailable) {
+      action('Войти через Telegram',()=>signIn('telegram'));
+      section.append(el('small','','Уже есть профиль Яндекса? Войдите через Яндекс и привяжите Telegram в настройках аккаунта.'));
+    }
   }
   if (cloudStatus) {
     const status=el('small','',cloudStatus); status.setAttribute('role','status'); section.append(status);
