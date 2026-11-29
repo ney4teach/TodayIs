@@ -2,9 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {once} from 'node:events';
+import {readFile} from 'node:fs/promises';
 
 test('OAuth callbacks, first import, second installation, changes and logout', async t=>{
-  const id='a'.repeat(32), verifier='test-installation-verifier';
+  const manifest=JSON.parse(await readFile(new URL('../manifest.json',import.meta.url),'utf8'));
+  const id=createHash('sha256').update(Buffer.from(manifest.key,'base64')).digest('hex').slice(0,32)
+    .replace(/[0-9a-f]/g, digit=>String.fromCharCode(97+parseInt(digit,16)));
+  const verifier='test-installation-verifier';
   const challenge=createHash('sha256').update(verifier).digest('base64url');
   Object.assign(process.env,{PORT:'0',PUBLIC_ORIGIN:'http://localhost:8787',DB_PATH:':memory:',EXTENSION_IDS:id,
     GOOGLE_CLIENT_ID:'test',GOOGLE_CLIENT_SECRET:'test',YANDEX_CLIENT_ID:'test',YANDEX_CLIENT_SECRET:'test'});
@@ -17,6 +21,13 @@ test('OAuth callbacks, first import, second installation, changes and logout', a
   t.after(()=>server.close());
   if (!server.listening) await once(server,'listening');
   const origin='http://127.0.0.1:'+server.address().port;
+  const unsupported=await request(origin+'/login/yandex?id='+'b'.repeat(32)+'&challenge='+challenge,{
+    redirect:'manual',headers:{Accept:'text/html'}
+  });
+  assert.equal(unsupported.status,400);
+  assert.match(unsupported.headers.get('content-type'),/^text\/html/);
+  assert.match(await unsupported.text(),/Скачать сборку и перенести настройки/);
+  assert.equal(unsupported.headers.get('location'),null);
   const post=(path,data,token)=>request(origin+path,{method:'POST',headers:{Authorization:'Bearer '+(token||'')},body:JSON.stringify(data)});
   async function login(provider) {
     const start=await request(origin+'/login/'+provider+'?id='+id+'&challenge='+challenge,{redirect:'manual'});
