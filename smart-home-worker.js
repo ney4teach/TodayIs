@@ -14,6 +14,7 @@
 
   const base64url = bytes => btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
   const failure = code => Object.assign(new Error(code),{code});
+  const validToken = value => typeof value === 'string' && /^[\x21-\x7e]{1,4096}$/.test(value);
 
   async function request(url, options = {}) {
     const response = await fetch(url,{...options,credentials:'omit',redirect:'error',cache:'no-store',
@@ -25,12 +26,27 @@
     return response.json();
   }
 
-  async function session() {
-    const auth = (await chrome.storage.session.get(tokenKey))[tokenKey];
-    if (auth?.expires > Date.now()) return auth;
-    if (auth) await chrome.storage.session.remove(tokenKey);
+  async function vault(operation,...args) {
+    try { return await smartHomeVault[operation](...args); }
+    catch { throw failure('storage'); }
+  }
+
+  async function forgetSession() {
     cached = undefined;
-    return null;
+    await Promise.all([vault('clear'),chrome.storage.session.remove(tokenKey)]);
+  }
+
+  async function session() {
+    const active = (await chrome.storage.session.get(tokenKey))[tokenKey];
+    const auth = active || await vault('restore');
+    if (!auth) return null;
+    if (!validToken(auth.token) || !Number.isFinite(auth.expires) || auth.expires <= Date.now() ||
+        !await chrome.permissions.contains({origins})) {
+      await forgetSession();
+      return null;
+    }
+    if (!active) await chrome.storage.session.set({[tokenKey]:auth});
+    return auth;
   }
 
   async function begin(client) {
@@ -53,10 +69,11 @@
       code_verifier:pending.verifier});
     const data = await request(oauth+'/token',{method:'POST',body});
     if (typeof data?.scope === 'string' && !scopes.split(' ').every(scope => data.scope.split(' ').includes(scope))) throw failure('forbidden');
-    if (typeof data?.access_token !== 'string' || !/^[\x21-\x7e]{1,4096}$/.test(data.access_token) ||
+    if (!validToken(data?.access_token) ||
         !Number.isFinite(data.expires_in) || data.expires_in <= 0) throw failure('service');
     const auth = {token:data.access_token,expires:Date.now()+data.expires_in*1000};
     await apiRequest(auth,'/v1.0/user/info');
+    await vault('save',auth);
     await chrome.storage.local.set({[clientKey]:pending.client});
     await chrome.storage.session.set({[tokenKey]:auth});
     await chrome.storage.session.remove(pendingKey);
@@ -65,8 +82,8 @@
   }
 
   async function disconnect() {
-    cached = undefined;
-    await chrome.storage.session.remove([tokenKey,pendingKey]);
+    await forgetSession();
+    await chrome.storage.session.remove(pendingKey);
     await chrome.storage.local.remove([clientKey,favoritesKey]);
     await chrome.permissions.remove({origins});
     return {connected:false};
@@ -113,6 +130,11 @@
     }
   }
 
+  async function favoriteKeys() {
+    const stored = (await chrome.storage.local.get(favoritesKey))[favoritesKey];
+    return Array.isArray(stored) ? stored.filter(key => typeof key === 'string' && key.length <= 170) : [];
+  }
+
   async function handle(message) {
     switch (message.op) {
       case 'status': {
@@ -124,18 +146,25 @@
       case 'disconnect': return disconnect();
     }
     const auth = await session();
+    if (message.op === 'quick' && !auth) return {items:[]};
     if (!auth) throw failure('disconnected');
     try {
+      if (message.op === 'quick') {
+        const favorites = [...new Set(await favoriteKeys())];
+        if (!favorites.length) return {items:[]};
+        const {items} = await snapshot(auth);
+        const devices = new Map(items.filter(item => item.kind !== 'scenario').map(item => [item.key,item]));
+        return {items:favorites.map(key => devices.get(key)).filter(Boolean).slice(0,3).map(item => ({
+          key:item.key, name:item.name, available:item.available, confirm:item.confirm,
+          power:item.controls.find(control => control.kind === 'power')?.value ?? null
+        }))};
+      }
       const data = await snapshot(auth,message.op === 'catalog');
-      const local = async () => {
-        const stored = (await chrome.storage.local.get(favoritesKey))[favoritesKey];
-        return Array.isArray(stored) ? stored.filter(key => typeof key === 'string' && key.length <= 170) : [];
-      };
       switch (message.op) {
-        case 'catalog': return {data,favorites:await local()};
+        case 'catalog': return {data,favorites:await favoriteKeys()};
         case 'favorite': {
           if (!data.items.some(item => item.key === message.key) || typeof message.selected !== 'boolean') throw failure('invalid');
-          const favorites = new Set(await local());
+          const favorites = new Set(await favoriteKeys());
           if (message.selected && !favorites.has(message.key) && favorites.size >= 500) throw failure('favorites');
           if (message.selected) favorites.add(message.key);
           else favorites.delete(message.key);
@@ -147,8 +176,7 @@
       }
     } catch (error) {
       if (error.code === 'expired') {
-        cached = undefined;
-        await chrome.storage.session.remove(tokenKey);
+        await forgetSession();
       }
       throw error;
     }

@@ -134,7 +134,7 @@ jobs:
               ? { chat_id: CHAT_ID, photo: image, caption: text }
               : { chat_id: CHAT_ID, text, link_preview_options: { is_disabled: true } };
             if (album) {
-              const files = ['01-setup.png','02-controls.png'];
+              const files = ['01-setup.png','02-controls.png','03-quick-favorites.png'];
               if (!POST_SUMMARY.trim() && (announcement?.match(/^\s*[-*] /gm) || []).length !== files.length) {
                 throw new Error('Число пунктов для подписчиков должно совпадать с числом кадров.');
               }

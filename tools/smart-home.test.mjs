@@ -16,10 +16,11 @@ function storage() {
 }
 
 function worker() {
-  let listener, opened, grant = true, result = 'DONE', status = 200;
+  let listener, opened, saved, grant = true, result = 'DONE', status = 200;
   const requests = [], local = storage(), session = storage();
   const type = 'devices.capabilities.on_off';
   const context = createContext({URL,URLSearchParams,TextEncoder,AbortSignal,AbortController,crypto,btoa,
+    smartHomeVault:{save:async auth => {saved = structuredClone(auth)},restore:async () => saved,clear:async () => {saved = undefined}},
     navigator:{locks:{request:async (_,fn) => fn()}},
     chrome:{runtime:{id:'today-is',getURL:() => extension,onMessage:{addListener:fn => {listener = fn}}},
       permissions:{contains:async () => grant,remove:async () => {grant = false}},storage:{local,session},
@@ -37,6 +38,7 @@ function worker() {
   scripts.forEach(source => runInContext(source,context));
   const send = (op,params = {}) => new Promise(resolve => listener({type:'smart-home',op,...params},trusted,resolve));
   return {listener,send,session,local,requests,context,get opened(){return opened},
+    get saved(){return saved},set saved(value){saved=value},
     set result(value){result=value},set status(value){status=value},get grant(){return grant}};
 }
 
@@ -62,7 +64,12 @@ test('OAuth PKCE, минимальные права и очистка при о�
   assert.doesNotMatch(JSON.stringify([...app.session.data]),/fixture-refresh|verifier/);
   assert.doesNotMatch(JSON.stringify([...app.local.data]),/fixture-access/);
   assert.doesNotMatch(JSON.stringify(await app.send('catalog')),/fixture-access|sensitive-fixture/);
+  assert.equal(app.saved?.token,'fixture-access');
+  await app.session.remove('smartHomeYandexSession');
+  assert.equal((await app.send('status')).connected,true);
+  assert.equal(app.session.data.get('smartHomeYandexSession').token,'fixture-access');
   await app.send('disconnect');
+  assert.equal(app.saved,undefined);
   assert.equal(app.session.data.size,0);
   assert.equal(app.local.data.size,0);
   assert.equal(app.grant,false);
@@ -83,4 +90,30 @@ test('Команды ограничены каталогом, статусом �
   assert.equal(app.session.data.size,0);
   assert.equal(runInContext(`smartHomeModel.streamUrl({value:{protocol:'hls',stream_url:'https://yandex.net.evil.example/video'}})`,app.context),'');
   assert.equal(runInContext(`smartHomeModel.streamUrl({value:{protocol:'hls',stream_url:'https://stream.yandex.net/live.m3u8'}})`,app.context),'https://stream.yandex.net/live.m3u8');
+});
+
+test('Карточка получает только избранные устройства активного сеанса',async () => {
+  const app = worker();
+  assert.equal((await app.send('quick')).items.length,0);
+  await app.session.set({smartHomeYandexSession:{token:'fixture-access',expires:Date.now()+60000}});
+  assert.equal((await app.send('quick')).items.length,0);
+  assert.equal(app.requests.length,0);
+  await app.local.set({smartHomeYandexFavorites:['scenario:scene','device:lamp','device:ghost','device:lamp']});
+  const response = await app.send('quick');
+  assert.deepEqual(JSON.parse(JSON.stringify(response.items)),[
+    {key:'device:lamp',name:'Лампа',available:true,confirm:false,power:false}
+  ]);
+  assert.equal((await app.send('quick')).items.length,1);
+  assert.equal(app.requests.length,1);
+  assert.doesNotMatch(JSON.stringify(response),/fixture-access|sensitive-fixture/);
+  await app.send('disconnect');
+  assert.equal((await app.send('quick')).items.length,0);
+});
+
+test('Просроченный токен удаляется при восстановлении браузера',async () => {
+  const app = worker();
+  app.saved = {token:'expired-fixture',expires:Date.now()-1};
+  assert.equal((await app.send('status')).connected,false);
+  assert.equal(app.saved,undefined);
+  assert.equal(app.requests.length,0);
 });

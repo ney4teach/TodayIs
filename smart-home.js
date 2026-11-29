@@ -3,6 +3,7 @@
 const smartHome = (() => {
   const provider = Object.freeze({name:'Дом с Алисой',origins:['https://oauth.yandex.ru/*','https://api.iot.yandex.net/*']});
   const errors = {
+    storage:'Не удалось открыть хранилище подключения. Проверьте настройки профиля Chrome.',
     permission:'Разрешите расширению доступ к Яндекс OAuth и API умного дома.',
     restart:'Код устарел. Запросите новый код.', code:'Яндекс не принял код. Проверьте его или запросите новый.',
     forbidden:'Проверьте, что приложению доступны iot:view и iot:control.',
@@ -18,11 +19,60 @@ const smartHome = (() => {
     horizontal:'Горизонтально',vertical:'Вертикально',stationary:'Неподвижно',both:'Оба направления'};
   const filters = {all:'Все',favorites:'Избранное',scenes:'Сценарии'};
   let focusIndex = 0;
+  let quickRevision = 0, quickBusy = false;
+  const quickSnapshots = new WeakMap();
 
   async function send(op,params = {}) {
     const result = await chrome.runtime.sendMessage({type:'smart-home',op,...params});
     if (!result?.ok) throw Object.assign(new Error(errors[result?.error] || errors.network),{code:result?.error});
     return result;
+  }
+
+  function confirmPower(item,value) {
+    return !item.confirm || confirm((value ? 'Включить' : 'Выключить')+' «'+item.name+'»?');
+  }
+
+  async function refreshQuick(afterAction = false) {
+    const slot = document.querySelector('#board .smart-home-quick');
+    if (!slot || document.hidden || (quickBusy && !afterAction)) return;
+    const revision = ++quickRevision;
+    let result;
+    try { result = await send('quick'); }
+    catch { result = {items:[]}; }
+    if (revision !== quickRevision || !slot.isConnected) return;
+    const signature = JSON.stringify(result.items);
+    if (quickSnapshots.get(slot) === signature) return;
+    quickSnapshots.set(slot,signature);
+    const active = slot.contains(document.activeElement) ? document.activeElement.dataset.quickKey : '';
+    const buttons = result.items.map(item => quickButton(item));
+    slot.replaceChildren(...buttons);
+    if (active) (buttons.find(button => button.dataset.quickKey === active && button.offsetWidth) ||
+      slot.previousElementSibling).focus({preventScroll:true});
+  }
+
+  function quickButton(item) {
+    const direct = item.available && typeof item.power === 'boolean';
+    const button = btn(direct ? item.name : 'Открыть · '+item.name,'',async () => {
+      if (!direct) return open(item.key);
+      if (quickBusy || !confirmPower(item,!item.power)) return;
+      quickBusy = true;
+      quickRevision++;
+      button.setAttribute('aria-disabled','true');
+      try { await send('action',{key:item.key,instance:'on',value:!item.power}); }
+      catch (error) { toast(error.message); }
+      finally {
+        await refreshQuick(true);
+        quickBusy = false;
+        button.removeAttribute('aria-disabled');
+      }
+    },'smart-home-quick-device');
+    button.dataset.quickKey = item.key;
+    button.title = (direct ? (item.power ? 'Выключить' : 'Включить') : 'Открыть')+' · '+item.name;
+    if (direct) button.setAttribute('aria-pressed',String(item.power));
+    const indicator = el('span',direct ? 'smart-home-quick-switch' : 'smart-home-quick-arrow',direct ? '' : '›');
+    indicator.setAttribute('aria-hidden','true');
+    button.append(el('span','smart-home-quick-name',item.name),indicator);
+    return button;
   }
 
   function external(label,href) {
@@ -78,7 +128,7 @@ const smartHome = (() => {
     }
 
     function disconnected(client = '') {
-      status.textContent = provider.name+' · подключение на время работы Chrome';
+      status.textContent = provider.name+' · подключение сохраняется в этом профиле Chrome';
       const help = el('details','smart-first-steps');
       help.open = !client;
       help.append(el('summary','','Инструкция по подключению'),guide());
@@ -112,6 +162,7 @@ const smartHome = (() => {
         try {
           await send('finish',{ticket,code:value});
           if (panel.isConnected) connected(true);
+          refreshQuick();
         } catch (error) {
           status.textContent = error.message;
           code.focus();
@@ -119,7 +170,7 @@ const smartHome = (() => {
       };
       body.replaceChildren(node,codeForm.node,help);
       if (client) body.append(btn('Сбросить подключение','Сбросить подключение',async () => {
-        try { await send('disconnect'); disconnected(); } catch (error) { status.textContent = error.message; }
+        try { await send('disconnect'); disconnected(); refreshQuick(); } catch (error) { status.textContent = error.message; }
       }));
     }
 
@@ -127,10 +178,10 @@ const smartHome = (() => {
       status.textContent = provider.name+' · подключено';
       const disconnect = btn('Отключить Алису','Отключить Алису',async () => {
         disconnect.disabled = true;
-        try { await send('disconnect'); disconnected(); }
+        try { await send('disconnect'); disconnected(); refreshQuick(); }
         catch (error) { status.textContent = error.message; disconnect.disabled = false; }
       });
-      body.replaceChildren(el('p','muted','После закрытия Chrome потребуется получить новый код. Отозвать доступ к аккаунту можно в Яндекс ID.'),
+      body.replaceChildren(el('p','muted','Подключение сохраняется после перезапуска Chrome. Новый код понадобится, если доступ истечёт или будет отозван.'),
         external('Управление доступом в Яндекс ID','https://id.yandex.ru/security'),disconnect);
       if (moveFocus) disconnect.focus();
     }
@@ -171,7 +222,7 @@ const smartHome = (() => {
     return node;
   }
 
-  function open() {
+  function open(itemKey = '') {
     modal('Умный дом','smart-home');
     const shell = el('div','smart-home-panel');
     const toolbar = el('div','smart-home-toolbar');
@@ -181,8 +232,8 @@ const smartHome = (() => {
     const media = el('div','smart-home-media');
     shell.append(toolbar,status,media,list);
     fields.append(shell);
-    let data, favorites = new Set(), home = '', filter = 'all', busy = false, timer, isCurrent = true;
-    const expanded = new Set();
+    let data, favorites = new Set(), home = '', filter = itemKey ? 'favorites' : 'all', busy = false, timer, isCurrent = true;
+    const expanded = new Set(itemKey ? [itemKey] : []);
 
     function live() { return isCurrent && dialog.open && shell.isConnected; }
 
@@ -218,6 +269,11 @@ const smartHome = (() => {
         data = result.data;
         favorites = new Set(result.favorites);
         if (!quiet || previous !== JSON.stringify([data,[...favorites]])) render();
+        if (itemKey) {
+          const selected = [...list.querySelectorAll('[data-item-key]')].find(node => node.dataset.itemKey === itemKey);
+          selected?.focus();
+          itemKey = '';
+        }
         if (!quiet || !previous) status.textContent = '';
         else if (status.dataset.readError) status.textContent = '';
         delete status.dataset.readError;
@@ -257,9 +313,8 @@ const smartHome = (() => {
 
     async function act(item,instance,value,button) {
       if (busy || !data) return;
-      if ((item.kind === 'scenario' || (item.confirm && instance === 'on')) &&
-          !confirm(item.kind === 'scenario' ? 'Запустить сценарий «'+item.name+'»?' :
-            (value ? 'Включить' : 'Выключить')+' «'+item.name+'»?')) return;
+      if (item.kind === 'scenario' && !confirm('Запустить сценарий «'+item.name+'»?')) return;
+      if (instance === 'on' && !confirmPower(item,value)) return;
       busy = true;
       button.setAttribute('aria-disabled','true');
       status.textContent = 'Отправляем команду…';
@@ -273,7 +328,8 @@ const smartHome = (() => {
       } finally {
         busy = false;
         button.removeAttribute('aria-disabled');
-        if (live() && instance !== 'get_stream') load(true);
+        if (live() && instance !== 'get_stream') await load(true);
+        refreshQuick();
       }
     }
 
@@ -318,6 +374,8 @@ const smartHome = (() => {
 
     function itemRow(item) {
       const node = el('article','smart-home-item');
+      node.dataset.itemKey = item.key;
+      node.tabIndex = -1;
       const line = el('div','smart-home-row');
       const copy = el('div','smart-home-copy');
       const power = item.controls.find(control => control.kind === 'power');
@@ -363,6 +421,7 @@ const smartHome = (() => {
         busy = true;
         try {
           const result = await send('favorite',{key:item.key,selected:!favorites.has(item.key)});
+          refreshQuick();
           if (!live()) return;
           favorites = new Set(result.favorites);
           render();
@@ -444,12 +503,19 @@ const smartHome = (() => {
   }
 
   function render(container) {
-    const button = btn('Открыть умный дом','',open,'smart-home-open');
+    const button = btn('Открыть умный дом','',() => open(),'smart-home-open');
     button.setAttribute('aria-haspopup','dialog');
     button.append(icon('smartHome'),el('span','','Умный дом'),el('span','smart-home-arrow','›'));
     button.lastChild.setAttribute('aria-hidden','true');
-    container.append(button);
+    const quick = el('div','smart-home-quick');
+    quick.setAttribute('role','group');
+    quick.setAttribute('aria-label','Избранные устройства');
+    container.append(button,quick);
+    queueMicrotask(refreshQuick);
   }
+
+  document.addEventListener('visibilitychange',() => refreshQuick());
+  setInterval(() => { if (!dialog.open) refreshQuick(); },30000);
 
   return {render,settings};
 })();

@@ -38,21 +38,25 @@ try {
     }
   }
 
-  async function brand() {
-    await page.evaluate(() => {
+  async function brand(inDialog = true) {
+    await page.evaluate(inDialog => {
       const label = document.createElement('span');
       const icon = document.createElement('img');
       icon.src = chrome.runtime.getURL('icons/glass.svg');
       icon.alt = '';
       icon.style.width = '22px';
       label.className = 'smart-demo-brand';
-      Object.assign(label.style,{position:'absolute',right:'60px',top:'17px',display:'flex',gap:'8px',alignItems:'center',
+      Object.assign(label.style,{position:inDialog?'absolute':'fixed',right:'60px',top:'17px',zIndex:'9',display:'flex',gap:'8px',alignItems:'center',
         fontWeight:'600',padding:'6px 10px',background:'var(--glass)',borderRadius:'12px'});
+      if (!inDialog) {
+        const tile = document.querySelector('[data-id=smartHome]').getBoundingClientRect();
+        Object.assign(label.style,{left:tile.left+'px',right:'auto',top:Math.max(5,tile.top-48)+'px'});
+      }
       label.append(icon,'Today Is');
-      const dialog = document.querySelector('#dialog');
-      dialog.querySelector('.smart-demo-brand')?.remove();
-      dialog.prepend(label);
-    });
+      const host = inDialog ? document.querySelector('#dialog') : document.body;
+      host.querySelector('.smart-demo-brand')?.remove();
+      host.prepend(label);
+    },inDialog);
   }
 
   await settings();
@@ -78,6 +82,7 @@ try {
   await close();
 
   await worker.evaluate(async () => {
+    chrome.permissions.contains = async () => true;
     const home = {status:'ok',households:[{id:'apt',name:'Квартира'},{id:'summer',name:'Дача'}],
       rooms:[{id:'lounge',name:'Гостиная',household_id:'apt'},{id:'bedroom',name:'Спальня',household_id:'apt'},
         {id:'porch',name:'Веранда',household_id:'summer'}],groups:[],scenarios:[{id:'night',name:'Спокойной ночи',is_active:true}]};
@@ -94,6 +99,8 @@ try {
       {type:prefix+'range',parameters:{instance:'temperature',range:{min:16,max:28,precision:1}},state:{instance:'temperature',value:22}},
       {type:prefix+'mode',parameters:{instance:'thermostat',modes:[{value:'auto'},{value:'cool'}]},state:{instance:'thermostat',value:'auto'}}]};
     home.devices = [floor,lamp('desk','Настольная лампа','lounge','apt',false),climate,lamp('outside','Свет на веранде','porch','summer',false)];
+    home.devices.push({id:'radiator',name:'Радиатор',room:'bedroom',household_id:'apt',type:'devices.types.thermostat',capabilities:[
+      {type:prefix+'range',parameters:{instance:'temperature',range:{min:16,max:28,precision:1}},state:{instance:'temperature',value:22}}]});
     home.groups.push({id:'all-lights',name:'Весь свет',household_id:'apt',type:'devices.types.light',
       capabilities:[{type:prefix+'on_off',state:{instance:'on',value:true}}]});
     const requests = [];
@@ -120,6 +127,7 @@ try {
   });
 
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
+  const panel = page.locator('.smart-home-panel');
   await page.getByRole('button',{name:'Управление · Торшер'}).click();
   await page.getByLabel('Яркость, %').fill('73');
   await page.getByRole('button',{name:'Применить · Торшер · Яркость'}).click();
@@ -130,12 +138,12 @@ try {
   await page.getByRole('button',{name:'Выключить · Торшер'}).waitFor();
   await page.getByRole('button',{name:'Избранное · Настольная лампа'}).click();
   await page.getByRole('button',{name:'Избранное',exact:true}).click();
-  await page.getByText('Настольная лампа',{exact:true}).waitFor();
-  assert.equal(await page.getByText('Кондиционер',{exact:true}).count(),0);
+  await panel.getByText('Настольная лампа',{exact:true}).waitFor();
+  assert.equal(await panel.getByText('Кондиционер',{exact:true}).count(),0);
   await page.getByRole('button',{name:'Все',exact:true}).click();
   await chooseHome('summer','Дача');
   await page.getByText('Свет на веранде',{exact:true}).waitFor();
-  assert.equal(await page.getByText('Торшер',{exact:true}).count(),0);
+  assert.equal(await panel.getByText('Торшер',{exact:true}).count(),0);
   await chooseHome('apt','Квартира');
   page.once('dialog',request => request.accept());
   await page.getByRole('button',{name:'Запустить · Спокойной ночи'}).click();
@@ -149,8 +157,42 @@ try {
   await brand();
   await page.screenshot({path:resolve(output,'02-controls.png'),animations:'disabled'});
 
+  await page.getByRole('button',{name:'Избранное · Радиатор'}).click();
+  await page.getByRole('button',{name:'Избранное · Радиатор',pressed:true}).waitFor();
+  await page.getByRole('button',{name:'Избранное · Спокойной ночи'}).click();
+  await page.getByRole('button',{name:'Избранное · Спокойной ночи',pressed:true}).waitFor();
   await close();
+  const quick = page.getByRole('group',{name:'Избранные устройства'});
+  const floorButton = pressed => quick.getByRole('button',{name:'Торшер',exact:true,pressed});
+  await floorButton(true).waitFor();
+  await floorButton(true).focus();
+  await page.keyboard.press('Space');
+  await floorButton(false).waitFor();
+  assert.equal(await floorButton(false).evaluate(node => node === document.activeElement),true);
+  assert.equal(await page.locator('#dialog').isVisible(),false);
+  assert.deepEqual((await worker.evaluate(() => self.smartHomeTestRequests)).at(-1),['floor','on',false]);
+  await floorButton(false).click();
+  await floorButton(true).waitFor();
+  assert.equal(await quick.getByRole('button',{name:/Спокойной ночи/}).count(),0);
+  await quick.getByRole('button',{name:'Открыть · Радиатор'}).click();
+  await page.getByRole('button',{name:'Избранное',exact:true,pressed:true}).waitFor();
+  assert.equal(await panel.locator('[data-item-key="device:radiator"]').evaluate(node => node === document.activeElement),true);
+  await panel.locator('[data-item-key="device:radiator"]').getByLabel('Температура, °C').waitFor();
+  await close();
+
+  const tile = page.locator('.card[data-id=smartHome]');
+  await tile.scrollIntoViewIfNeeded();
+  const backdrop = await page.addStyleTag({content:'#board > .card:not([data-id=smartHome]) {filter:blur(4px);opacity:.4}'});
+  await brand(false);
+  const {x,y,width,height} = await tile.boundingBox();
+  const viewport = page.viewportSize();
+  const left = Math.max(0,x-24),top = Math.max(0,y-70);
+  await page.screenshot({path:resolve(output,'03-quick-favorites.png'),animations:'disabled',clip:{
+    x:left,y:top,width:Math.min(viewport.width-left,width+110),height:Math.min(viewport.height-top,height+110)
+  }});
+  await backdrop.evaluate(node => node.remove());
   await page.reload();
+  await floorButton(true).waitFor();
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
   await page.getByRole('button',{name:'Избранное',exact:true}).click();
   await page.getByRole('button',{name:'Избранное · Настольная лампа',pressed:true}).waitFor();
@@ -163,7 +205,11 @@ try {
       document.body.style.fontSize = '18px';
     },{theme,font,size});
     await page.waitForFunction(theme => document.body.classList.contains('light') === (theme === 'light'),theme);
-    const tile = page.locator('.card[data-id=smartHome]');
+    await page.waitForFunction(size => {
+      const tile = document.querySelector('[data-id=smartHome]');
+      const buttons = [...tile.querySelectorAll('.smart-home-quick-device')];
+      return buttons.filter(node => node.offsetWidth).length === (size === 'xs' ? 1 : 3);
+    },size);
     await tile.getByRole('button',{name:'Открыть умный дом'}).focus();
     await page.keyboard.press('Enter');
     await page.getByRole('heading',{name:'Умный дом',exact:true}).waitFor();
@@ -171,12 +217,15 @@ try {
     await page.locator('#dialog').waitFor({state:'hidden'});
   }
   await page.setViewportSize({width:390,height:760});
+  await floorButton(true).waitFor();
+  assert.equal(await quick.getByRole('button').count(),1);
+  assert.equal(await tile.evaluate(node => node.scrollHeight <= node.clientHeight),true);
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
-  await page.getByText('Торшер',{exact:true}).waitFor();
+  await panel.getByText('Торшер',{exact:true}).waitFor();
   assert.equal(await page.locator('#dialog').evaluate(node => node.scrollWidth <= node.clientWidth),true);
   await close();
   assert.deepEqual(failures,[]);
-  console.log('Проверены инструкция, раскрытие, управление, избранное, дома, темы и узкий экран.');
+  console.log('Проверены инструкция, панель управления, быстрый доступ к избранному, темы и узкий экран.');
 } finally {
   await context.close();
 }

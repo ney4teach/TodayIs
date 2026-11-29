@@ -1,4 +1,4 @@
-importScripts('smart-home-model.js','smart-home-worker.js');
+importScripts('smart-home-model.js','smart-home-vault.js','smart-home-worker.js');
 
 const DAY = 86400000;
 const KEY = 'siteActivity';
