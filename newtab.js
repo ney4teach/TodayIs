@@ -1,11 +1,11 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const board = $('#board'), dialog = $('#dialog'), fields = $('#fields');
-const names = {greeting:'Приветствие',clock:'Часы',search:'Поиск',weather:'Погода',bookmarks:'Закладки',calendar:'Календарь',tasks:'Задачи',quote:'Цитата',music:'Музыка',system:'Система'};
+const names = {greeting:'Приветствие',clock:'Часы',search:'Поиск',weather:'Погода',bookmarks:'Закладки',calendar:'Календарь',tasks:'Задачи',quote:'Цитата',music:'Музыка',system:'Система',smartHome:'Умный дом'};
 const ids = Object.keys(names), widths = {xs:1,sm:2,md:3,lg:4,xl:6}, gap = 16, rows = 5;
 const engines = {Google:'https://www.google.com/search?q=',Яндекс:'https://yandex.ru/search/?text=',DuckDuckGo:'https://duckduckgo.com/?q='};
 const quotes = ['Большие дела начинаются с маленького шага.','Оставь сегодня место для любопытства.','Иногда лучшая идея приходит во время прогулки.','Даже короткая пауза помогает увидеть больше.','У каждого дела есть первый черновик.','Найди время для того, что хочется запомнить.'];
-const paths={appearance:'M12 3a9 9 0 1 0 0 18c3 0 3-2 2-3s-1-3 1-3h2a5 5 0 0 0 4-5c0-4-4-7-9-7z M7 11h.1 M10 7h.1 M15 8h.1',account:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 8 0 0 1 16 0',clock:'M12 8v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',weather:'M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z',bookmarks:'M6 4h12v17l-6-4-6 4Z',calendar:'M3 6h18v15H3z M3 10h18 M7 3v5m10-5v5',tasks:'M3 6l2 2 3-4m3 3h10 M3 15l2 2 3-4m3 3h10',quote:'M4 11h6v7H3v-6q0-5 6-7 M15 11h6v7h-7v-6q0-5 6-7',music:'M9 17V6l11-3v12 M9 17a3 2 0 1 1-6 0 3 2 0 0 1 6 0 M20 15a3 2 0 1 1-6 0 3 2 0 0 1 6 0',system:'M6 6h12v12H6z M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4',manage:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',sort:'M3 5h17M3 11h12M3 17h6m8-3 3 4 3-4m-3-5v9',settings:'M4 6h16M4 12h16M4 18h16 M9 3v6m7 0v6m-8 0v6'};
+const paths={smartHome:'m3 11 9-7 9 7M5 10v10h14V10m-9 10v-6h4v6',appearance:'M12 3a9 9 0 1 0 0 18c3 0 3-2 2-3s-1-3 1-3h2a5 5 0 0 0 4-5c0-4-4-7-9-7z M7 11h.1 M10 7h.1 M15 8h.1',account:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M4 21a8 8 0 0 1 16 0',clock:'M12 8v5l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',weather:'M6 18a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z',bookmarks:'M6 4h12v17l-6-4-6 4Z',calendar:'M3 6h18v15H3z M3 10h18 M7 3v5m10-5v5',tasks:'M3 6l2 2 3-4m3 3h10 M3 15l2 2 3-4m3 3h10',quote:'M4 11h6v7H3v-6q0-5 6-7 M15 11h6v7h-7v-6q0-5 6-7',music:'M9 17V6l11-3v12 M9 17a3 2 0 1 1-6 0 3 2 0 0 1 6 0 M20 15a3 2 0 1 1-6 0 3 2 0 0 1 6 0',system:'M6 6h12v12H6z M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m-4 6h4m12-6h4m-4 6h4',manage:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',sort:'M3 5h17M3 11h12M3 17h6m8-3 3 4 3-4m-3-5v9',settings:'M4 6h16M4 12h16M4 18h16 M9 3v6m7 0v6m-8 0v6'};
 function el(tag,cls,txt){const n=document.createElement(tag);if(cls)n.className=cls;if(txt!==undefined)n.textContent=txt;return n}
 function icon(key){const n=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [k,v] of Object.entries({viewBox:'0 0 24 24',class:'ico',fill:'none',stroke:'currentColor','stroke-width':1.6,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':true}))n.setAttribute(k,v);const p=document.createElementNS(n.namespaceURI,'path');p.setAttribute('d',paths[key]);n.append(p);return n}
 function btn(label,txt,fn,cls=''){const b=el('button',cls,txt);b.type='button';b.title=label;b.setAttribute('aria-label',label);b.onclick=fn;return b}
@@ -14,12 +14,13 @@ function url(v){try{const u=new URL(v);return ['http:','https:'].includes(u.prot
 function one(v,options,d){return options.includes(v)?v:d}
 function day(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
 function defaults(id){return {size:['greeting','search'].includes(id)?'lg':'sm',rows:['bookmarks','calendar','tasks'].includes(id)?2:1}}
-function packAll(s){const used=Array.from({length:rows},()=>Array(6).fill(false)),out={};
+function gridRows(){return Math.max(state.hidden.includes('smartHome')?rows:rows+1,...Object.values(pos).map(r=>r.y+r.h))}
+function packAll(s,height=s.hidden.includes('smartHome')?rows:rows+1){const used=Array.from({length:height},()=>Array(6).fill(false)),out={};
  for(const id of s.order){if(s.hidden.includes(id))continue;const w=widths[s.tiles[id].size],h=s.tiles[id].rows;let found=false;
- for(let y=0;y<=rows-h&&!found;y++)for(let x=0;x<=6-w&&!found;x++){
+ for(let y=0;y<=height-h&&!found;y++)for(let x=0;x<=6-w&&!found;x++){
  if(used.slice(y,y+h).some(row=>row.slice(x,x+w).some(Boolean)))continue;
  used.slice(y,y+h).forEach(row=>row.fill(true,x,x+w));out[id]={x,y,w,h};found=true}
- if(!found)return null}return out}
+ if(!found)return height===rows?packAll(s,rows+1):null}return out}
 const clockCities = {
   local:'Местное время', 'Europe/Kaliningrad':'Калининград', 'Europe/Moscow':'Москва',
   'Asia/Yekaterinburg':'Екатеринбург', 'Asia/Novosibirsk':'Новосибирск',
@@ -40,6 +41,7 @@ function normalizeWidgetScale(value) {
 
 function normalize(raw={}){raw=raw&&typeof raw==='object'?raw:{};const list=v=>Array.isArray(v)?[...new Set(v.filter(id=>ids.includes(id)))]:[];
  const s={widgetScale:normalizeWidgetScale(raw.widgetScale),bookmarkSource:one(raw.bookmarkSource,['custom','browser'],'custom'),bookmarkFolder:typeof raw.bookmarkFolder==="string"?raw.bookmarkFolder:"",clock:clockOptions(raw.clock),order:[...new Set([...list(raw.order),...ids])],hidden:list(raw.hidden),tiles:{},theme:one(raw.theme,['dark','light'],'dark'),wall:typeof raw.wall==='string'?raw.wall:'',engine:one(raw.engine,Object.keys(engines),'Google'),alignX:one(raw.alignX,['start','center','end'],'center'),alignY:one(raw.alignY,['start','center','end'],'center'),manage:raw.manage===true,musicTint:raw.musicTint!==false,track:url(raw.track),trackName:String(raw.trackName||'').slice(0,120),tasks:[],events:[],quote:raw.quote||{},weather:raw.weather||{}};
+ if(!list(raw.order).includes('smartHome')&&!s.hidden.includes('smartHome'))s.hidden.push('smartHome');
  for(const id of ids){const t=raw.tiles?.[id]||{},d=defaults(id);s.tiles[id]={size:one(t.size,Object.keys(widths),d.size),rows:one(t.rows,[1,2,3],d.rows),text:t.text===true};if(id==='greeting')s.tiles[id].nickname=typeof t.nickname==='string'?t.nickname.trim().slice(0,40):''}
  for(const type of ['tasks','events'])s[type]=(Array.isArray(raw[type])?raw[type]:[]).filter(r=>r&&typeof r.id==='string'&&typeof r.text==='string'&&r.text.trim()&&(type==='tasks'||/^\d{4}-\d\d-\d\d$/.test(r.date))).map(r=>({id:r.id,text:r.text.slice(0,240),...(type==='tasks'?{done:!!r.done}:{date:r.date})}));
  Object.assign(s, normalizeCustomBookmarks(raw));
@@ -55,6 +57,7 @@ function flatten(s){const out={};for(const [k,v] of Object.entries(s)){if(record
 async function change(fn){try{await navigator.locks.request('gntd-write',async()=>{const account=await cloudAccount(),raw=await dashboardData(account),s=unpack(raw),before=structuredClone(flatten(s));fn(s);if(!packAll(s))throw Error('Для такого размера нет места');const after=flatten(normalize(s)),set={},remove=[];
  for(const [k,v] of Object.entries(after))if(JSON.stringify(before[k])!==JSON.stringify(v))set[k]=v;
  for(const k of Object.keys(before))if(!(k in after))remove.push(k);
+ if(!s.hidden.includes('smartHome')&&(!Array.isArray(raw['gntd.order'])||!raw['gntd.order'].includes('smartHome')))set['gntd.order']=s.order;
  await writeDashboard(account,set,remove);await refresh()})}catch(e){toast(e.message);syncStatus='Ошибка сохранения';updateStatus()}}
 let widgetScalePreview = null;
 
@@ -110,7 +113,7 @@ function widgetScaleField() {
   };
 }
 
-function metrics(){return {cw:(board.clientWidth-5*gap)/6,rh:(board.clientHeight-(rows-1)*gap)/rows}}
+function metrics(){const height=gridRows();return {cw:(board.clientWidth-5*gap)/6,rh:(board.clientHeight-(height-1)*gap)/height}}
 function box(p){const {cw,rh}=metrics();return {left:p.x*(cw+gap),top:p.y*(rh+gap),width:p.w*(cw+gap)-gap,height:p.h*(rh+gap)-gap}}
 function place(n,r){for(const [k,v] of Object.entries(r))n.style[k]=v+'px'}
 function layout(){pos=packAll(state);for(const n of board.querySelectorAll('.card'))if(pos[n.dataset.id])place(n,box(pos[n.dataset.id]))}
@@ -261,6 +264,7 @@ function contents(id,n){const now=new Date();
  case 'calendar':calendar(n);break;case 'tasks':tasks(n);break;
  case 'quote':n.append(cap(id),el('p','quote','«'+(quotes[state.quote.index]||quotes[0])+'»'));break;
  case 'music':{n.append(cap(id));if(systemMusic.render(n))break;const r=el('div','music');r.append(btn(audio.paused?'Воспроизвести':'Пауза',audio.paused?'▶':'Ⅱ',async()=>{if(!state.track)return musicSettings();if(!audio.paused)return audio.pause();if(audio.src!==state.track)audio.src=state.track;try{await audio.play()}catch{musicError='Источник недоступен';drawOne(id)}},'play'),el('span','',musicError||state.trackName||(state.track?'Мой трек':'Выбрать трек')));n.append(r);systemMusic.localTimeline(n);break}
+ case 'smartHome':smartHome.render(n);break;
  case 'system':n.append(cap(id));for(const [k,v] of [['CPU',cpu],['Загрузка CPU','—'],...(memory?[['Память',memory]]:[])]){const line=el('div','stat');line.append(el('small','',k),el('span','',v));n.append(line)}break}}
 function drawOne(id){const card=board.querySelector('[data-id="'+id+'"]');if(!card)return;const n=card.querySelector('.inside');n.replaceChildren();contents(id,n)}
 function draw(){cancelGesture();document.body.classList.toggle('light',state.theme==='light');const wall=['horizon','aurora'].includes(state.wall)?'wallpapers/'+state.wall+'.svg':url(state.wall);document.body.style.backgroundImage=wall?'url('+JSON.stringify(wall)+')':'';board.style.setProperty('--board-width',state.alignX==='center'?'100%':'94%');board.style.setProperty('--board-height',state.alignY==='center'?'100%':'94%');$('#panel').style.justifyContent=state.alignX;$('#panel').style.alignItems=state.alignY;board.classList.toggle('manage',state.manage);board.replaceChildren();
@@ -279,7 +283,7 @@ function settings(){showSettings('')}
 function showSettings(page){
   const navigate=page!==settingsPage || !dialog.open;
   settingsPage=page;
-  const widgetPage=['greeting','clock','weather','music','bookmarks'].includes(page);
+  const widgetPage=['greeting','clock','weather','music','bookmarks','smartHome'].includes(page);
   modal(settingsTitles[page]||names[page]||'Настройки','settings');
   const header=dialog.querySelector('header');
   header.querySelector('.settings-back')?.remove();
@@ -323,7 +327,7 @@ function showSettings(page){
       const row=el('div','settings-widget'),toggle=input('','checkbox');
       toggle.id='visible-'+id;
       toggle.setAttribute('aria-label','Показывать виджет «'+names[id]+'»');
-      if(['greeting','clock','music','weather','bookmarks'].includes(id)){
+      if(['greeting','clock','music','weather','bookmarks','smartHome'].includes(id)){
         const open=btn('Настроить виджет «'+names[id]+'»',names[id]+' ›',()=>showSettings(id),'widget-options');
         open.dataset.page=id;row.append(open);
       }else{
@@ -338,6 +342,7 @@ function showSettings(page){
     fields.append(btn('Сбросить раскладку','Сбросить раскладку',()=>change(s=>{
       const d=normalize();d.tiles.greeting.nickname=s.tiles.greeting.nickname;for(const k of ['order','tiles','hidden','alignX','alignY'])s[k]=d[k];
     })));
+  }else if(page==='smartHome'){smartHome.settings(fields);
   }else if(page==='bookmarks'){bookmarkFields();
   }else if(page==='clock'){clockFields();
   }else if(page==='greeting'){
@@ -359,7 +364,7 @@ function showSettings(page){
   if(navigate)dialog.scrollTop=0;
 }
 function overlapGuard(rects){const all=Object.values(rects).map(box);return all.every((a,i)=>all.slice(i+1).every(b=>a.left+a.width+gap<=b.left+.01||b.left+b.width+gap<=a.left+.01||a.top+a.height+gap<=b.top+.01||b.top+b.height+gap<=a.top+.01))}
-function proposal(order,tiles=state.tiles){const p=packAll({...state,order,tiles});return p&&overlapGuard(p)?p:null}
+function proposal(order,tiles=state.tiles){const p=packAll({...state,order,tiles});return p&&Object.values(p).every(r=>r.y+r.h<=gridRows())&&overlapGuard(p)?p:null}
 function cancelGesture(){if(!gesture)return;const g=gesture;gesture=null;if(board.hasPointerCapture(g.pid))board.releasePointerCapture(g.pid);g.card.classList.remove('moving');g.card.style.transform='';g.ghost.remove();board.querySelector('.target')?.classList.remove('target')}
 board.onpointerdown=e=>{if(!state.manage||gesture||!e.isPrimary||e.button!==0)return;const card=e.target.closest('.card');if(!card||e.target.closest('.tools'))return;e.preventDefault();const id=card.dataset.id,ghost=el('div','ghost');ghost.hidden=true;board.append(ghost);gesture={pid:e.pointerId,card,id,x:e.clientX,y:e.clientY,start:box(pos[id]),resize:!!e.target.closest('.grip'),ghost};board.setPointerCapture(e.pointerId)};
 function consider(e){const g=gesture;if(!g||e.pointerId!==g.pid)return;const dx=e.clientX-g.x,dy=e.clientY-g.y;if(!g.active&&Math.hypot(dx,dy)<3)return;g.active=true;const br=board.getBoundingClientRect(),x=e.clientX-br.left,y=e.clientY-br.top;g.next=null;g.ghost.hidden=true;board.querySelector('.target')?.classList.remove('target');

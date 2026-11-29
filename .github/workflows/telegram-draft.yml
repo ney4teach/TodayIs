@@ -7,6 +7,11 @@ on:
         description: Ссылка на PR или релиз Today Is
         required: true
         type: string
+      screenshot:
+        description: Сценарий скриншотов
+        type: choice
+        default: auto
+        options: [auto, smart-home, 'off']
       summary:
         description: Короткое описание для подписчиков, если нужно заменить текст из GitHub
         type: string
@@ -19,21 +24,77 @@ permissions:
   pull-requests: read
 
 jobs:
+  capture:
+    if: inputs.image_url == '' && inputs.screenshot != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      scenario: ${{ steps.select.outputs.scenario }}
+    steps:
+      - name: Выбрать сценарий и коммит
+        id: select
+        env:
+          SOURCE_URL: ${{ inputs.source }}
+          SCREENSHOT: ${{ inputs.screenshot }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$SOURCE_URL" =~ ^https://github\.com/ney4teach/TodayIs/pull/([1-9][0-9]*)/?$ ]]; then
+            pr=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BASH_REMATCH[1]}")
+            repo=$(jq -r '.head.repo.full_name' <<< "$pr")
+            ref=$(jq -r '.head.sha' <<< "$pr")
+            branch=$(jq -r '.head.ref' <<< "$pr")
+            body=$(jq -r '.body // ""' <<< "$pr")
+            [[ "$repo" == "$GITHUB_REPOSITORY" && "$ref" =~ ^[0-9a-f]{40}$ ]] || exit 0
+            if [[ "$SCREENSHOT" != smart-home && "$branch" != codex/smart-home && "$body" != *'<!-- telegram-screenshot: smart-home -->'* ]]; then exit 0; fi
+          elif [[ "$SCREENSHOT" == smart-home && "$SOURCE_URL" =~ ^https://github\.com/ney4teach/TodayIs/releases/tag/([a-zA-Z0-9._/-]+)$ ]]; then
+            ref="refs/tags/${BASH_REMATCH[1]}"
+          else
+            exit 0
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "scenario=smart-home" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.select.outputs.scenario == 'smart-home'
+        with:
+          ref: ${{ steps.select.outputs.ref }}
+          persist-credentials: false
+      - name: Сделать скриншоты умного дома
+        if: steps.select.outputs.scenario == 'smart-home'
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tools/smart-home-screenshot.mjs . frames
+      - uses: actions/upload-artifact@v4
+        if: steps.select.outputs.scenario == 'smart-home'
+        with:
+          name: telegram-smart-home
+          path: frames/*.png
+          if-no-files-found: error
+
   preview:
+    needs: capture
+    if: ${{ !cancelled() && (needs.capture.result == 'success' || needs.capture.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - uses: actions/download-artifact@v4
+        if: needs.capture.outputs.scenario == 'smart-home'
+        with:
+          name: telegram-smart-home
+          path: frames
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}
           POST_SUMMARY: ${{ inputs.summary }}
           IMAGE_URL: ${{ inputs.image_url }}
+          SCREENSHOT_SCENARIO: ${{ needs.capture.outputs.scenario }}
           GH_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_PREVIEW_CHAT_ID }}
         run: |
           node --input-type=module <<'NODE'
-          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
+          import { readFile } from 'node:fs/promises';
+          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, SCREENSHOT_SCENARIO, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
           const requestOptions = { signal: AbortSignal.timeout(20000), redirect: 'error' };
 
           async function sendPreview() {
@@ -54,7 +115,8 @@ jobs:
             if (!response.ok) throw new Error('GitHub не вернул источник. HTTP ' + response.status);
             const sourceData = await response.json();
             const title = (sourceData.title || sourceData.name || sourceData.tag_name).trim();
-            const summary = POST_SUMMARY.trim() || sourceData.body?.trim();
+            const announcement = sourceData.body?.split(/^## Для подписчиков\s*$/m)[1]?.split(/^## /m)[0]?.trim();
+            const summary = POST_SUMMARY.trim() || announcement || sourceData.body?.trim();
             if (!summary) throw new Error('В источнике нет описания. Заполните поле summary.');
 
             const image = IMAGE_URL.trim();
@@ -63,21 +125,34 @@ jobs:
             }
 
             const text = ['Черновик для Today Is', title, summary, sourceData.html_url].join('\n\n');
-            if (text.length > (image ? 1024 : 4096)) {
+            const album = SCREENSHOT_SCENARIO === 'smart-home';
+            if (text.length > (image || album ? 1024 : 4096)) {
               throw new Error('Черновик слишком длинный. Сократите его через поле summary.');
             }
-            const payload = image
+            const method = album ? 'sendMediaGroup' : image ? 'sendPhoto' : 'sendMessage';
+            let payload = image
               ? { chat_id: CHAT_ID, photo: image, caption: text }
               : { chat_id: CHAT_ID, text, link_preview_options: { is_disabled: true } };
+            if (album) {
+              const files = ['01-setup.png','02-controls.png','03-quick-favorites.png'];
+              if (!POST_SUMMARY.trim() && (announcement?.match(/^\s*[-*] /gm) || []).length !== files.length) {
+                throw new Error('Число пунктов для подписчиков должно совпадать с числом кадров.');
+              }
+              payload = new FormData();
+              payload.set('chat_id',CHAT_ID);
+              for (const [index,file] of files.entries()) {
+                payload.set('photo'+index,new Blob([await readFile('frames/'+file)],{type:'image/png'}),file);
+              }
+              payload.set('media',JSON.stringify(files.map((_,index) => ({type:'photo',media:'attach://photo'+index,
+                ...(index === 0 ? {caption:text} : {})}))));
+            }
 
             let telegram;
             try {
-              telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' +
-                (image ? 'sendPhoto' : 'sendMessage'), {
+              telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' + method, {
                 ...requestOptions,
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                ...(album ? {body:payload} : {headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}),
               });
             } catch {
               throw new Error('Telegram не ответил. Проверьте личку перед повторным запуском.');

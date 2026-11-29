@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Today Is",
   "version": "1.0.0",
-  "description": "Русскоязычная панель новой вкладки с десятью виджетами.",
+  "description": "Русскоязычная панель новой вкладки с одиннадцатью виджетами.",
   "chrome_url_overrides": {
     "newtab": "newtab.html"
   },
@@ -14,6 +14,10 @@
     "system.cpu",
     "system.memory",
     "geolocation"
+  ],
+  "optional_host_permissions": [
+    "https://oauth.yandex.ru/*",
+    "https://api.iot.yandex.net/*"
   ],
   "host_permissions": [
     "https://dashney4.alwaysdata.net/*",
