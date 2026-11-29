@@ -354,7 +354,7 @@ function showSettings(page){
   }else if(page==='weather'){
     weatherCityFields();
   }else{
-    const section=el('section','cloud-settings');section.id='cloud-settings';fields.append(section);renderCloud();
+    const section=el('section','cloud-settings');section.id='cloud-settings';fields.append(section);renderCloud();backupFields(fields);
   }
   if(navigate)dialog.scrollTop=0;
 }

@@ -62,7 +62,19 @@ export const server = http.createServer(async (req,res) => {
     if (req.method === 'GET' && p && path === '/login/'+provider) {
       if (!client || !secret) fail(503,'Этот способ входа ещё не подключён');
       const id = q.get('id'), challenge = q.get('challenge');
-      if (!ids.includes(id) || !/^[\w-]{43}$/.test(challenge || '')) fail(400,'Неверные параметры расширения');
+      if (!/^[\w-]{43}$/.test(challenge || '')) fail(400,'Неверные параметры расширения');
+      if (!ids.includes(id)) {
+        if (!req.headers.accept?.includes('text/html')) fail(400,'Эта установка Today Is не поддерживает вход');
+        res.writeHead(400, {'Content-Type':'text/html; charset=utf-8', 'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});
+        return res.end(`<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Обновите Today Is для входа</title></head>
+<body><main><h1>Обновите Today Is для входа</h1>
+<p>Установите актуальную сборку со стабильным ID, чтобы войти через Яндекс ID.</p>
+<p>Сохраните настройки в старой установке перед переходом.</p>
+<a href="https://github.com/ney4teach/TodayIs#обновление-с-прежней-установки">Скачать сборку и перенести настройки</a>
+</main></body></html>`);
+      }
       if (flows.size >= 5000) fail(429,'Повторите позже');
       const state = random(), cookie = random(), verifier = random();
       flows.set(state,{id,challenge,cookie,verifier,provider,expires:Date.now()+600000});

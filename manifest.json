@@ -1,5 +1,6 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwajltP4ihTh08B9CoQQMdcB/qhvxrdRXsfD9P1mRRPZZhT+9rNT/3vsBgWvJyGCYHm5s6Xmp2IOFDLEZrFRLwdnkV4j9V8HajpZPEw18zr9Fty4Jc12Z+n1oOqLt7Oj679peDnKJ1JSaVbpqAxSypajv5tKe+wx9/+zCpHrx/5EEqZkro21ihizJdE/5nzWn1tNHYZTq6RYZ1chsMGe80r1g3eWaKuM7A+bKoykGkENA59ORgrvSVTgeysU6Kw2AQVecnH7Oy428usCWBTY76IIoHaHU96zeXMC+fPNmyJyYdFkpqCjEo4J0ANlvxSpy8OaoShkiUTo01wGAAIe1zwIDAQAB",
   "name": "Today Is",
   "version": "1.0.0",
   "description": "Русскоязычная панель новой вкладки с десятью виджетами.",

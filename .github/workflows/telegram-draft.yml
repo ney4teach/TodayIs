@@ -7,6 +7,14 @@ on:
         description: Ссылка на PR или релиз Today Is
         required: true
         type: string
+      screenshot:
+        description: Сценарий скриншота
+        type: choice
+        default: auto
+        options:
+          - auto
+          - account
+          - 'off'
       summary:
         description: Короткое описание для подписчиков, если нужно заменить текст из GitHub
         type: string
@@ -21,8 +29,43 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
+      - name: Выбрать сборку для кадра аккаунта
+        id: account
+        if: inputs.image_url == '' && inputs.screenshot != 'off'
+        env:
+          SOURCE_URL: ${{ inputs.source }}
+          SCREENSHOT: ${{ inputs.screenshot }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          const source = /^https:\/\/github\.com\/ney4teach\/TodayIs\/pull\/([1-9]\d*)\/?$/i.exec(process.env.SOURCE_URL.trim());
+          if (!source) process.exit(0);
+          const response = await fetch('https://api.github.com/repos/ney4teach/TodayIs/pulls/' + source[1], {
+            signal: AbortSignal.timeout(20000),
+            headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN, Accept: 'application/vnd.github+json' },
+          });
+          if (!response.ok) throw Error('GitHub не вернул версию расширения.');
+          const { head } = await response.json();
+          if (process.env.SCREENSHOT === 'auto' && head?.ref !== 'codex/stable-unpacked-yandex-id') process.exit(0);
+          if (head?.repo?.full_name !== 'ney4teach/TodayIs' || !/^[a-f0-9]{40}$/.test(head.sha)) {
+            throw Error('Выберите PR из ветки репозитория Today Is.');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, 'sha=' + head.sha + '\n');
+          NODE
+      - uses: actions/checkout@v4
+        if: steps.account.outputs.sha != ''
+        with:
+          ref: ${{ steps.account.outputs.sha }}
+          persist-credentials: false
+      - name: Снять экран аккаунта
+        if: steps.account.outputs.sha != ''
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node tools/yandex-account-screenshot.mjs . "$RUNNER_TEMP/today-is-account.png"
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}
@@ -31,9 +74,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_PREVIEW_CHAT_ID }}
+          ACCOUNT_SCREENSHOT: ${{ steps.account.outputs.sha != '' }}
         run: |
           node --input-type=module <<'NODE'
-          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
+          import { readFile } from 'node:fs/promises';
+          import { join } from 'node:path';
+          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID, ACCOUNT_SCREENSHOT, RUNNER_TEMP } = process.env;
           const requestOptions = { signal: AbortSignal.timeout(20000), redirect: 'error' };
 
           async function sendPreview() {
@@ -54,30 +100,42 @@ jobs:
             if (!response.ok) throw new Error('GitHub не вернул источник. HTTP ' + response.status);
             const sourceData = await response.json();
             const title = (sourceData.title || sourceData.name || sourceData.tag_name).trim();
-            const summary = POST_SUMMARY.trim() || sourceData.body?.trim();
+            const announcement = sourceData.body?.match(/^## Для подписчиков\s*\r?\n([\s\S]*?)(?=^#{1,2} |$(?![\s\S]))/m)?.[1].trim();
+            const summary = POST_SUMMARY.trim() || announcement || sourceData.body?.trim();
             if (!summary) throw new Error('В источнике нет описания. Заполните поле summary.');
 
             const image = IMAGE_URL.trim();
+            const localPhoto = ACCOUNT_SCREENSHOT === 'true';
+            if (localPhoto && (announcement?.match(/^[-*] /gm)?.length !== 1)) {
+              throw Error('Для кадра аккаунта нужен один пункт в разделе «Для подписчиков».');
+            }
             if (image && !/^https:\/\/[^\s]+$/i.test(image)) {
               throw new Error('Для скриншота нужна прямая HTTPS-ссылка.');
             }
 
             const text = ['Черновик для Today Is', title, summary, sourceData.html_url].join('\n\n');
-            if (text.length > (image ? 1024 : 4096)) {
+            if (text.length > (image || localPhoto ? 1024 : 4096)) {
               throw new Error('Черновик слишком длинный. Сократите его через поле summary.');
             }
-            const payload = image
+            let payload = image
               ? { chat_id: CHAT_ID, photo: image, caption: text }
               : { chat_id: CHAT_ID, text, link_preview_options: { is_disabled: true } };
+            const photoPath = join(RUNNER_TEMP, 'today-is-account.png');
+            if (localPhoto) {
+              payload = new FormData();
+              payload.set('chat_id', CHAT_ID);
+              payload.set('caption', text);
+              payload.set('photo', new Blob([await readFile(photoPath)], { type: 'image/png' }), 'today-is-account.png');
+            }
 
             let telegram;
             try {
               telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' +
-                (image ? 'sendPhoto' : 'sendMessage'), {
+                (image || localPhoto ? 'sendPhoto' : 'sendMessage'), {
                 ...requestOptions,
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                headers: localPhoto ? undefined : { 'Content-Type': 'application/json' },
+                body: localPhoto ? payload : JSON.stringify(payload),
               });
             } catch {
               throw new Error('Telegram не ответил. Проверьте личку перед повторным запуском.');
