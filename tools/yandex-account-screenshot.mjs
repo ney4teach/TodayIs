@@ -14,14 +14,21 @@ const context = await chromium.launchPersistentContext('', {
 });
 
 try {
-  if (telegram) await context.route('**/auth/providers', route => route.fulfill({ json:{ telegram:true } }));
+  const demoData = {'gntd.tasks.demo':{id:'demo',text:'Проверить синхронизацию',done:false}};
+  if (telegram) {
+    await context.route('**/auth/providers', route => route.fulfill({ json:{ telegram:true } }));
+    await context.route('**/profile', route => route.fulfill({ json:{ data:demoData,telegramLinked:true } }));
+  }
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker', { timeout: 15000 });
   const page = await context.newPage();
   await page.goto(new URL('newtab.html', worker.url()).href);
+  if (telegram) await page.evaluate(data => chrome.storage.local.set({gntdCloudProfile:{
+    token:'demo',owner:'yandex/demo',provider:'telegram',label:'Тест Telegram',telegramLinked:true,base:data,data
+  }}),demoData);
   await page.getByRole('button', { name: 'Настройки', exact: true }).click();
   await page.locator('[data-page="account"]').click();
-  await page.getByRole('button', { name: 'Войти через Яндекс ID' }).waitFor();
-  if (telegram) await page.getByRole('button', { name: 'Войти через Telegram' }).waitFor();
+  if (telegram) await page.getByText('Яндекс ID и Telegram · Вход через Telegram', { exact:true }).waitFor();
+  else await page.getByRole('button', { name: 'Войти через Яндекс ID' }).waitFor();
   await page.getByRole('button', { name: 'Скачать настройки' }).waitFor();
   await page.locator('dialog[open]').evaluate(dialog => {
     const logo = document.createElement('img');

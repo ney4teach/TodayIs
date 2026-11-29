@@ -83,6 +83,12 @@ test('Telegram sign-in and linking use verified identities and preserve existing
   assert.equal(telegramSession.owner,yandex.owner);
   assert.equal(telegramSession.provider,'telegram');
   assert.deepEqual(await (await post('/profile',{seed:{}},telegramSession.token)).json(),{data:seed,telegramLinked:true});
+  await post('/profile',{set:{'gntd.widgetScale':85},remove:[]},telegramSession.token);
+  const yandexAgain = await session('yandex','original');
+  assert.equal(yandexAgain.owner,telegramSession.owner);
+  assert.deepEqual(await (await post('/profile',{seed:{}},yandexAgain.token)).json(),{
+    data:{...seed,'gntd.widgetScale':85},telegramLinked:true
+  });
 
   assert.equal((await post('/link/telegram',await oauth('telegram','linked',{link:true}),another.token)).status,409);
   assert.equal((await post('/link/telegram',await oauth('telegram','different',{link:true}),yandex.token)).status,409);

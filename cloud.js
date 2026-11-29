@@ -8,6 +8,7 @@ const cloudAccount = async () => (await chrome.storage.local.get(cloudKey))[clou
 const saveAccount = account => chrome.storage.local.set({[cloudKey]:account});
 const accountProvider = account => account.provider || account.owner.split('/')[0];
 const providerLabels = {yandex:'Яндекс ID', telegram:'Telegram', google:'Google'};
+const sharedCloudProfile = account => account.telegramLinked === true && account.owner.startsWith('yandex/');
 const portable = key => key.startsWith('gntd.') && key !== 'gntd.weather' && key !== 'gntd.quote';
 const snapshot = data => Object.fromEntries(Object.entries(data).filter(([k]) => portable(k)));
 
@@ -137,7 +138,11 @@ async function renderCloud() {
   const summary=document.getElementById('cloud-summary');
   if (!section && !summary) return;
   const account=await cloudAccount();
-  if(summary){summary.textContent=account?[account.label,cloudStatus||providerLabels[accountProvider(account)]].join(' · '):'Вход в облачный профиль';return}
+  const provider=account ? accountProvider(account) : 'yandex';
+  const shared=account && sharedCloudProfile(account);
+  const profileTitle=shared ? 'Облачный профиль Today Is' : account?.label;
+  const signInLabel=shared ? 'Яндекс ID и Telegram · Вход через '+providerLabels[provider] : providerLabels[provider];
+  if(summary){summary.textContent=account?[profileTitle,cloudStatus||signInLabel].join(' · '):'Вход в облачный профиль';return}
   section.replaceChildren();
   const action=(label,fn,auth=false)=>{
     const button=btn(label,label,async()=>{
@@ -165,12 +170,10 @@ async function renderCloud() {
     }).catch(()=>{});
   }
   if (account) {
-    const provider=accountProvider(account);
-    section.append(el('span','',account.label+' · '+providerLabels[provider]));
+    section.append(el('span','',profileTitle),el('small','',signInLabel));
     action('Синхронизировать сейчас',syncCloud);
     action('Обновить вход',()=>signIn(provider));
-    if (account.telegramLinked) section.append(el('small','','Telegram привязан к этому профилю.'));
-    else if (telegramAvailable && provider==='yandex') action('Привязать Telegram',()=>linkTelegram(account),true);
+    if (telegramAvailable && provider==='yandex' && !shared) action('Привязать Telegram',()=>linkTelegram(account),true);
     action('Выйти из аккаунта',signOut);
   } else {
     section.append(el('small','','Войдите, чтобы перенести настройки на другое устройство.'));
