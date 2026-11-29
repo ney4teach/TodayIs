@@ -88,7 +88,7 @@ async function authorize(provider, link=false) {
     telegramWaiting=true;
     try {
       start.searchParams.set('transport','poll');
-      await chrome.tabs.create({url:start.href});
+      await chrome.windows.create({url:start.href,type:'popup',width:480,height:680,focused:true});
       cloudAuthError='Ждём подтверждение Telegram до 10 минут. Подтвердите вход на телефоне и оставьте вкладку Today Is открытой.';
       await renderCloud();
       const deadline=Date.now()+600000;
