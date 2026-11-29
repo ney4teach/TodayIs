@@ -7,6 +7,13 @@ on:
         description: Ссылка на PR или релиз Today Is
         required: true
         type: string
+      screenshot:
+        description: Подобрать кадр автоматически
+        type: choice
+        default: auto
+        options:
+          - auto
+          - off
       summary:
         description: Короткое описание для подписчиков, если нужно заменить текст из GitHub
         type: string
@@ -21,19 +28,90 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
+      - name: Получить версию расширения для кадра вкладки
+        if: inputs.image_url == '' && inputs.screenshot == 'auto'
+        id: tab_icon
+        env:
+          SOURCE_URL: ${{ inputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "$SOURCE_URL" =~ ^https://github\.com/ney4teach/TodayIs/pull/([1-9][0-9]*)/?$ ]]; then
+            exit 0
+          fi
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${BASH_REMATCH[1]}" --jq '
+            select(.head.repo.full_name == "ney4teach/TodayIs" and .head.ref == "codex/purple-tab-icon")
+            | .head.sha')
+          if [[ -z "$sha" ]]; then
+            exit 0
+          fi
+          mkdir "$RUNNER_TEMP/todayis-extension"
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$sha" > "$RUNNER_TEMP/todayis-extension.tar.gz"
+          tar -xzf "$RUNNER_TEMP/todayis-extension.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/todayis-extension"
+          echo "capture=true" >> "$GITHUB_OUTPUT"
+
+      - name: Снять значок на вкладке Chrome
+        if: steps.tab_icon.outputs.capture == 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          npm install --no-save playwright@1.59.1
+          npx playwright install --with-deps chromium
+          sudo apt-get install -y imagemagick xauth xvfb
+          xvfb-run -a -s "-screen 0 1000x700x24" node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { resolve } from 'node:path';
+          import { chromium } from 'playwright';
+
+          const extension = resolve('todayis-extension');
+          const context = await chromium.launchPersistentContext('', {
+            channel: 'chromium',
+            headless: false,
+            viewport: null,
+            args: [
+              '--disable-extensions-except=' + extension,
+              '--load-extension=' + extension,
+              '--window-position=0,0', '--window-size=1000,700',
+            ],
+          });
+          try {
+            const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+            const page = context.pages()[0] ?? await context.newPage();
+            await page.goto('chrome://newtab/');
+            await page.bringToFront();
+            assert.equal(await page.title(), 'Today Is');
+            const icon = await page.locator('link[rel="icon"]').getAttribute('href');
+            const iconUrl = new URL(icon, worker.url()).href;
+            assert.ok(await worker.evaluate(async url => {
+              const deadline = Date.now() + 5000;
+              while (Date.now() < deadline) {
+                const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+                if (tab?.favIconUrl === url) return true;
+                await new Promise(resolve => setTimeout(resolve, 100));
+              }
+              return false;
+            }, iconUrl), 'Chrome did not display the tab icon');
+            execFileSync('import', ['-window', 'root', '-crop', '700x160+0+0', '+repage', 'todayis-tab.png']);
+          } finally {
+            await context.close();
+          }
+          NODE
+
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}
           POST_SUMMARY: ${{ inputs.summary }}
           IMAGE_URL: ${{ inputs.image_url }}
+          TAB_SCREENSHOT: ${{ steps.tab_icon.outputs.capture == 'true' && format('{0}/todayis-tab.png', runner.temp) || '' }}
           GH_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_PREVIEW_CHAT_ID }}
         run: |
           node --input-type=module <<'NODE'
-          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
+          import { readFile } from 'node:fs/promises';
+
+          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, TAB_SCREENSHOT, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
           const requestOptions = { signal: AbortSignal.timeout(20000), redirect: 'error' };
 
           async function sendPreview() {
@@ -54,7 +132,8 @@ jobs:
             if (!response.ok) throw new Error('GitHub не вернул источник. HTTP ' + response.status);
             const sourceData = await response.json();
             const title = (sourceData.title || sourceData.name || sourceData.tag_name).trim();
-            const summary = POST_SUMMARY.trim() || sourceData.body?.trim();
+            const subscriberSection = sourceData.body?.match(/^## Для подписчиков[ \t]*\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1].trim();
+            const summary = POST_SUMMARY.trim() || (TAB_SCREENSHOT && subscriberSection) || sourceData.body?.trim();
             if (!summary) throw new Error('В источнике нет описания. Заполните поле summary.');
 
             const image = IMAGE_URL.trim();
@@ -63,21 +142,31 @@ jobs:
             }
 
             const text = ['Черновик для Today Is', title, summary, sourceData.html_url].join('\n\n');
-            if (text.length > (image ? 1024 : 4096)) {
+            const hasPhoto = Boolean(image || TAB_SCREENSHOT);
+            if (text.length > (hasPhoto ? 1024 : 4096)) {
               throw new Error('Черновик слишком длинный. Сократите его через поле summary.');
             }
             const payload = image
               ? { chat_id: CHAT_ID, photo: image, caption: text }
               : { chat_id: CHAT_ID, text, link_preview_options: { is_disabled: true } };
 
+            const headers = { 'Content-Type': 'application/json' };
+            let body = JSON.stringify(payload);
+            if (TAB_SCREENSHOT && !image) {
+              body = new FormData();
+              body.set('chat_id', CHAT_ID);
+              body.set('caption', text);
+              body.set('photo', new Blob([await readFile(TAB_SCREENSHOT)], { type: 'image/png' }), 'todayis-tab.png');
+              delete headers['Content-Type'];
+            }
             let telegram;
             try {
               telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' +
-                (image ? 'sendPhoto' : 'sendMessage'), {
+                (hasPhoto ? 'sendPhoto' : 'sendMessage'), {
                 ...requestOptions,
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                headers,
+                body,
               });
             } catch {
               throw new Error('Telegram не ответил. Проверьте личку перед повторным запуском.');
