@@ -7,6 +7,11 @@ on:
         description: Ссылка на PR или релиз Today Is
         required: true
         type: string
+      screenshot:
+        description: Скриншот из версии PR
+        type: choice
+        options: [auto, off]
+        default: auto
       summary:
         description: Короткое описание для подписчиков, если нужно заменить текст из GitHub
         type: string
@@ -21,19 +26,59 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
+      - name: Найти версию для кадра Liquid Glass
+        id: version
+        if: inputs.image_url == '' && inputs.screenshot == 'auto'
+        env:
+          SOURCE_URL: ${{ inputs.source }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$SOURCE_URL" =~ ^https://github\.com/ney4teach/TodayIs/pull/([1-9][0-9]*)/?$ ]]; then
+            ref=$(gh api "repos/ney4teach/TodayIs/pulls/${BASH_REMATCH[1]}" \
+              --jq 'select(.head.repo.full_name == "ney4teach/TodayIs" and .head.ref == "codex/liquid-glass") | .head.sha')
+            if [[ "$ref" =~ ^[0-9a-f]{40}$ ]]; then echo "ref=$ref" >> "$GITHUB_OUTPUT"; fi
+          fi
+      - uses: actions/checkout@v4
+        if: steps.version.outputs.ref != ''
+        with:
+          ref: ${{ steps.version.outputs.ref }}
+          persist-credentials: false
+      - name: Снять Liquid Glass на демонстрационных данных
+        if: steps.version.outputs.ref != ''
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node --input-type=module <<'NODE'
+          import { resolve } from 'node:path';
+          import { chromium } from 'playwright';
+          import { captureLiquidGlass } from './tools/liquid-glass-screenshot.mjs';
+          const extension = resolve('.');
+          const context = await chromium.launchPersistentContext('', {
+            channel: 'chromium', headless: true, locale: 'ru-RU',
+            viewport: {width: 1320, height: 880},
+            args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension, '--window-size=1320,880'],
+          });
+          try {
+            await captureLiquidGlass(context, 'todayis-liquid-glass.png');
+          } finally {
+            await context.close();
+          }
+          NODE
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}
           POST_SUMMARY: ${{ inputs.summary }}
           IMAGE_URL: ${{ inputs.image_url }}
+          CAPTURED_SCREENSHOT: ${{ steps.version.outputs.ref != '' }}
           GH_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_PREVIEW_CHAT_ID }}
         run: |
           node --input-type=module <<'NODE'
-          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
+          import { readFile } from 'node:fs/promises';
+          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, CAPTURED_SCREENSHOT, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
           const requestOptions = { signal: AbortSignal.timeout(20000), redirect: 'error' };
 
           async function sendPreview() {
@@ -54,7 +99,8 @@ jobs:
             if (!response.ok) throw new Error('GitHub не вернул источник. HTTP ' + response.status);
             const sourceData = await response.json();
             const title = (sourceData.title || sourceData.name || sourceData.tag_name).trim();
-            const summary = POST_SUMMARY.trim() || sourceData.body?.trim();
+            const subscriberSummary = sourceData.body?.match(/^## Для подписчиков\s*\n([\s\S]*?)(?=^## |(?![\s\S]))/m)?.[1].trim();
+            const summary = POST_SUMMARY.trim() || subscriberSummary || sourceData.body?.trim();
             if (!summary) throw new Error('В источнике нет описания. Заполните поле summary.');
 
             const image = IMAGE_URL.trim();
@@ -63,21 +109,30 @@ jobs:
             }
 
             const text = ['Черновик для Today Is', title, summary, sourceData.html_url].join('\n\n');
-            if (text.length > (image ? 1024 : 4096)) {
+            const captured = CAPTURED_SCREENSHOT === 'true';
+            if (text.length > (image || captured ? 1024 : 4096)) {
               throw new Error('Черновик слишком длинный. Сократите его через поле summary.');
             }
             const payload = image
               ? { chat_id: CHAT_ID, photo: image, caption: text }
               : { chat_id: CHAT_ID, text, link_preview_options: { is_disabled: true } };
+            const form = new FormData();
+            if (captured) {
+              form.set('chat_id', CHAT_ID);
+              form.set('caption', text);
+              form.set('photo', new Blob([await readFile('todayis-liquid-glass.png')], {type: 'image/png'}), 'todayis-liquid-glass.png');
+            }
 
             let telegram;
             try {
               telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' +
-                (image ? 'sendPhoto' : 'sendMessage'), {
+                (image || captured ? 'sendPhoto' : 'sendMessage'), {
                 ...requestOptions,
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                ...(captured ? { body: form } : {
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(payload),
+                }),
               });
             } catch {
               throw new Error('Telegram не ответил. Проверьте личку перед повторным запуском.');
