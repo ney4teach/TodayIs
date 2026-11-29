@@ -18,7 +18,8 @@
 
 .smart-home-quick:empty {display:none}
 .smart-home-quick:not(:empty) {
-  display:flex;gap:6px;flex:none;padding:0 clamp(5px,3cqw,15px) clamp(7px,4cqh,13px);
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;
+  flex:none;padding:0 clamp(5px,3cqw,15px) clamp(7px,4cqh,13px);
 }
 .smart-home-open:has(+ .smart-home-quick:not(:empty)) {
   flex:1;min-height:0;flex-direction:row;justify-content:flex-start;text-align:left;
@@ -32,7 +33,7 @@
   min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:1.2;
 }
 .smart-home-quick-device {
-  display:flex;align-items:center;justify-content:space-between;flex:1;gap:5px;min-width:0;min-height:32px;
+  display:flex;align-items:center;justify-content:space-between;gap:5px;min-width:0;min-height:32px;
   padding:4px clamp(4px,2cqw,9px);border-radius:9px;text-align:left;font-size:.9em;
 }
 .smart-home-quick-device[aria-pressed=true] {
@@ -49,13 +50,18 @@
 [aria-pressed=true] > .smart-home-quick-switch {color:var(--soft)}
 [aria-pressed=true] > .smart-home-quick-switch::before {inset-inline: auto 2px}
 .smart-home-quick-arrow {flex:none;color:var(--muted)}
-@container (width < 360px) {
-  .smart-home-quick-device:nth-child(n+3) {display:none}
+@container (width < 360px) and (height >= 84px) {
+  .smart-home-quick:not(:empty) {
+    grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+  }
+  .smart-home-quick-device:is(:only-child,:nth-child(3)) {grid-column:1 / -1}
+  .smart-home-quick-device {min-height:26px;padding-block:2px}
 }
-@container (width < 240px) {
-  .smart-home-quick-device:nth-child(n+2) {display:none}
+@container (width < 210px) and (height >= 102px) {
+  .smart-home-quick:not(:empty) {grid-template-columns:minmax(0,1fr);gap:3px;padding-bottom:4px}
+  .smart-home-quick-device {min-height:24px}
 }
-@container (height < 68px) {
+@container (width < 210px) or (height < 104px) {
   .smart-home-quick-name {-webkit-line-clamp:1}
 }
 @container (width < 69px) or (height < 59px) {
