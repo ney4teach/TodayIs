@@ -224,6 +224,11 @@ try {
   const quickRows = await quick.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
   assert.equal(quickRows[0],quickRows[1]);
   assert.ok(quickRows[2]>quickRows[1]);
+  const tall = await page.addStyleTag({content:'.card[data-id=smartHome] {height:300px!important}'});
+  const tallHeader = await tile.locator('.smart-home-open').boundingBox();
+  const tallFavorites = await quick.boundingBox();
+  assert.ok(Math.abs(tallFavorites.y - tallHeader.y - tallHeader.height) <= 1);
+  await tall.evaluate(node => node.remove());
   await humidifier(false).click();
   await humidifier(true).waitFor();
   assert.deepEqual((await worker.evaluate(() => self.smartHomeTestRequests)).at(-1),['humidifier','on',true]);
@@ -239,8 +244,18 @@ try {
   }});
   await backdrop.evaluate(node => node.remove());
   await compact.evaluate(node => node.remove());
+  await page.addInitScript(() => {
+    const send = chrome.runtime.sendMessage.bind(chrome.runtime);
+    chrome.runtime.sendMessage = async message => {
+      const result = await send(message);
+      if (message.op !== 'quick' || !result?.ok) return result;
+      return {...result,items:result.items.map(({artwork,...item}) => item)};
+    };
+  });
   await page.reload();
   await floorButton(true).waitFor();
+  assert.deepEqual(await quickIcons.evaluateAll(images => images.map(image => image.getAttribute('src').split('/').at(-1))),
+    ['bulb.webp','kettle.webp','humidifier.webp']);
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
   await page.getByRole('button',{name:'Избранное',exact:true}).click();
   await page.getByRole('button',{name:'Избранное · Чайник',pressed:true}).waitFor();

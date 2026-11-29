@@ -26,6 +26,7 @@ const smartHome = (() => {
   let focusIndex = 0;
   let quickRevision = 0, quickBusy = false;
   const quickSnapshots = new WeakMap();
+  const quickArtwork = new Map();
 
   async function send(op,params = {}) {
     const result = await chrome.runtime.sendMessage({type:'smart-home',op,...params});
@@ -45,6 +46,19 @@ const smartHome = (() => {
     try { result = await send('quick'); }
     catch { result = {items:[]}; }
     if (revision !== quickRevision || !slot.isConnected) return;
+    // A tab can load the new UI while Chrome is still running the previous worker.
+    const missingArtwork = result.items.filter(item => !item.artwork && !quickArtwork.has(item.key));
+    if (missingArtwork.length) {
+      try {
+        const {data} = await send('catalog');
+        for (const item of missingArtwork) {
+          const device = data.items.find(device => device.key === item.key);
+          if (device?.artwork) quickArtwork.set(item.key,device.artwork);
+        }
+      } catch {}
+      if (revision !== quickRevision || !slot.isConnected) return;
+    }
+    for (const item of result.items) item.artwork ||= quickArtwork.get(item.key);
     const signature = JSON.stringify(result.items);
     if (quickSnapshots.get(slot) === signature) return;
     quickSnapshots.set(slot,signature);

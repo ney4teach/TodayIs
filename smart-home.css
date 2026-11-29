@@ -22,7 +22,7 @@
   flex:none;padding:0 clamp(5px,3cqw,15px) clamp(7px,4cqh,13px);
 }
 .smart-home-open:has(+ .smart-home-quick:not(:empty)) {
-  height:auto;flex:0 1 auto;min-height:0;margin-bottom:auto;
+  height:auto;flex:0 1 auto;min-height:0;
   flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;
   padding:clamp(0px,(100cqh - 104px) / 3,12px) clamp(5px,3cqw,15px);
 }
