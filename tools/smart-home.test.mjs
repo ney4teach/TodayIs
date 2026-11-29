@@ -15,7 +15,7 @@ function storage() {
     remove:async keys => [keys].flat().forEach(key => data.delete(key))};
 }
 
-function worker() {
+function worker(devices) {
   let listener, opened, saved, grant = true, result = 'DONE', status = 200;
   const requests = [], local = storage(), session = storage();
   const type = 'devices.capabilities.on_off';
@@ -28,7 +28,7 @@ function worker() {
     fetch:async (url,options) => {
       requests.push([url,options]);
       if (url === 'https://oauth.yandex.ru/token') return Response.json({access_token:'fixture-access',refresh_token:'fixture-refresh',expires_in:3600});
-      if (url.endsWith('/user/info')) return Response.json({status:'ok',ignored:'sensitive-fixture',devices:[{
+      if (url.endsWith('/user/info')) return Response.json({status:'ok',ignored:'sensitive-fixture',devices:devices || [{
         id:'lamp',name:'Лампа',type:'devices.types.light',capabilities:[{type,state:{value:false}}]
       }]});
       return Response.json({status:'ok',devices:[{id:'lamp',capabilities:[{type,
@@ -116,4 +116,49 @@ test('Просроченный токен удаляется при восста
   assert.equal((await app.send('status')).connected,false);
   assert.equal(app.saved,undefined);
   assert.equal(app.requests.length,0);
+});
+
+test('Повторы не теряют избранное и не объединяют самостоятельные устройства',async () => {
+  const power = {type:'devices.capabilities.on_off',state:{value:true}};
+  const drops = {name:'Наушники Дропс',household_id:'portable',type:'devices.types.other'};
+  const lamp = {name:'Лампа',household_id:'home',room:'room',skill_id:'provider',type:'devices.types.light',capabilities:[power]};
+  const app = worker([
+    {...drops,id:'buds-aux1'},{...drops,id:'buds-main',capabilities:[power]},
+    {...drops,id:'buds-aux2'},{...drops,id:'buds-aux3'},
+    {...lamp,id:'lamp',external_id:'first'}, {...lamp,id:'lamp-alias',external_id:'first',capabilities:[]},
+    {...lamp,id:'lamp',external_id:'first',capabilities:[]}, {...lamp,id:'lamp-2',external_id:'second'}
+  ]);
+  await app.session.set({smartHomeYandexSession:{token:'fixture-access',expires:Date.now()+60000}});
+  await app.local.set({smartHomeYandexFavorites:['device:buds-aux3','device:lamp-alias','device:lamp']});
+  const reply = JSON.parse(JSON.stringify(await app.send('catalog')));
+  assert.deepEqual(reply.data.items.map(item => item.id),['buds-main','lamp','lamp-2']);
+  assert.deepEqual(reply.favorites,['device:buds-main','device:lamp']);
+  assert.equal(reply.data.aliases,undefined);
+  assert.equal(reply.data.items[0].artwork,'headphones');
+  assert.deepEqual(JSON.parse(JSON.stringify((await app.send('quick')).items)).map(item => item.key),reply.favorites);
+  assert.deepEqual(JSON.parse(JSON.stringify((await app.send('favorite',{key:'device:buds-main',selected:false})).favorites)),['device:lamp']);
+});
+
+test('Показания и действия соответствуют заявленным свойствам устройства',() => {
+  const app = worker();
+  const result = runInContext(`(() => {
+    const {items:[item]} = smartHomeModel.catalog({devices:[{id:'air',name:'Увлажнитель',type:'devices.types.humidifier',
+      capabilities:[
+        {type:'devices.capabilities.range',parameters:{instance:'humidity',range:{min:30,max:80,precision:5}}},
+        {type:'devices.capabilities.range',parameters:{instance:'volume',random_access:false,range:{min:0,max:100}}},
+        {type:'devices.capabilities.toggle',parameters:{instance:'ionization'},state:{value:false}},
+        {type:'devices.capabilities.color_setting',parameters:{color_scene:{scenes:[{id:'night'}]}}}
+      ],properties:[{type:'devices.properties.float',parameters:{instance:'humidity'},state:{instance:'humidity',value:47}}]}]});
+    return {item,valid:smartHomeModel.command(item,{instance:'humidity',value:50}),
+      invalid:smartHomeModel.command(item,{instance:'humidity',value:53}),
+      toggle:smartHomeModel.command(item,{instance:'ionization',value:true}),
+      scene:smartHomeModel.command(item,{instance:'scene',value:'night'})};
+  })()`,app.context);
+  const plain = JSON.parse(JSON.stringify(result));
+  assert.deepEqual(plain.item.readings,[{instance:'humidity',value:47,unit:'%'}]);
+  assert.deepEqual(plain.item.controls.map(control => control.instance),['humidity','ionization','scene']);
+  assert.deepEqual(plain.valid.state,{instance:'humidity',value:50});
+  assert.equal(plain.invalid,null);
+  assert.deepEqual(plain.toggle.state,{instance:'ionization',value:true});
+  assert.deepEqual(plain.scene.state,{instance:'scene',value:'night'});
 });

@@ -85,11 +85,13 @@ try {
     chrome.permissions.contains = async () => true;
     const home = {status:'ok',households:[{id:'apt',name:'Квартира'},{id:'summer',name:'Дача'}],
       rooms:[{id:'lounge',name:'Гостиная',household_id:'apt'},{id:'bedroom',name:'Спальня',household_id:'apt'},
+        {id:'kitchen',name:'Кухня',household_id:'apt'},
+        {id:'office',name:'Кабинет',household_id:'apt'},
         {id:'porch',name:'Веранда',household_id:'summer'}],groups:[],scenarios:[{id:'night',name:'Спокойной ночи',is_active:true}]};
     const prefix = 'devices.capabilities.';
     const lamp = (id,name,room,household_id,on) => ({id,name,room,household_id,type:'devices.types.light',
       capabilities:[{type:prefix+'on_off',state:{instance:'on',value:on}}]});
-    const floor = lamp('floor','Торшер','lounge','apt',true);
+    const floor = lamp('floor','Торшер','office','apt',true);
     floor.capabilities.push({type:prefix+'range',parameters:{instance:'brightness',range:{min:1,max:100,precision:1}},
       state:{instance:'brightness',value:68}});
     floor.capabilities.push({type:prefix+'color_setting',parameters:{color_model:'rgb',temperature_k:{min:2700,max:6500}},
@@ -98,8 +100,16 @@ try {
       {type:prefix+'on_off',state:{instance:'on',value:false}},
       {type:prefix+'range',parameters:{instance:'temperature',range:{min:16,max:28,precision:1}},state:{instance:'temperature',value:22}},
       {type:prefix+'mode',parameters:{instance:'thermostat',modes:[{value:'auto'},{value:'cool'}]},state:{instance:'thermostat',value:'auto'}}]};
-    home.devices = [floor,lamp('desk','Настольная лампа','lounge','apt',false),climate,lamp('outside','Свет на веранде','porch','summer',false)];
-    home.devices.push({...lamp('humidifier','Увлажнитель','bedroom','apt',false),type:'devices.types.humidifier'});
+    const float = (instance,value) => ({type:'devices.properties.float',parameters:{instance},state:{instance,value}});
+    const strip = {...lamp('strip','Подсветка','lounge','apt',true),type:'devices.types.light.strip'};
+    strip.capabilities.push({type:prefix+'color_setting',parameters:{color_model:'rgb',color_scene:{scenes:[{id:'night'}]}},state:{instance:'rgb',value:0xfead41}});
+    const kettle = {...lamp('kettle','Чайник','kitchen','apt',false),type:'devices.types.cooking.kettle',properties:[float('temperature',23)]};
+    const speaker = {id:'speaker',name:'Умная колонка',type:'devices.types.smart_speaker.yandex.station',room:'kitchen',household_id:'apt'};
+    const humidifier = {...lamp('humidifier','Увлажнитель','lounge','apt',false),type:'devices.types.humidifier',properties:[float('humidity',47)]};
+    const drops = {name:'Наушники Дропс',room:'',household_id:'apt',type:'devices.types.other'};
+    home.devices = [strip,humidifier,kettle,speaker,floor,lamp('desk','Настольная лампа','office','apt',false),climate,
+      lamp('outside','Свет на веранде','porch','summer',false), ...[1,2,3].map(n => ({...drops,id:'drops-'+n})),
+      {...drops,id:'drops-main',capabilities:[{type:prefix+'on_off',state:null}]}];
     home.devices.push({id:'radiator',name:'Радиатор',room:'bedroom',household_id:'apt',type:'devices.types.thermostat',capabilities:[
       {type:prefix+'range',parameters:{instance:'temperature',range:{min:16,max:28,precision:1}},state:{instance:'temperature',value:22}}]});
     home.groups.push({id:'all-lights',name:'Весь свет',household_id:'apt',type:'devices.types.light',
@@ -129,10 +139,19 @@ try {
 
   await page.getByRole('button',{name:'Открыть умный дом'}).click();
   const panel = page.locator('.smart-home-panel');
-  await page.getByRole('button',{name:'Управление · Торшер'}).click();
+  await panel.getByRole('heading',{name:'Наушники Дропс',exact:true}).waitFor();
+  assert.equal(await panel.getByRole('heading',{name:'Наушники Дропс',exact:true}).count(),1);
+  await panel.getByRole('article',{name:'Увлажнитель',exact:true}).getByText('47 %',{exact:true}).waitFor();
+  await panel.getByRole('article',{name:'Чайник',exact:true}).getByText('23 °C',{exact:true}).waitFor();
+  await page.waitForFunction(() => {
+    const art = [...document.querySelectorAll('.smart-home-device-art img')];
+    return art.length >= 10 && art.every(image => image.complete && image.naturalWidth > 0);
+  });
+  await page.getByRole('button',{name:'Яркость · Торшер'}).click();
   await page.getByLabel('Яркость, %').fill('73');
   await page.getByRole('button',{name:'Применить · Торшер · Яркость'}).click();
   await page.getByText('Команда выполнена.').waitFor();
+  await page.getByRole('button',{name:'Яркость · Торшер',expanded:true}).click();
   await page.getByRole('button',{name:'Выключить · Торшер'}).click();
   await page.getByRole('button',{name:'Включить · Торшер'}).waitFor();
   await page.getByRole('button',{name:'Включить · Торшер'}).click();
@@ -154,6 +173,7 @@ try {
   ]);
   await page.getByRole('button',{name:'Обновить устройства'}).click();
   await page.getByText('Сценарий запущен.').waitFor({state:'hidden'});
+  await page.locator('#fields').evaluate(node => node.scrollTop = 0);
   await page.locator('#dialog').evaluate(node => node.scrollTop = 0);
   await brand();
   await page.screenshot({path:resolve(output,'02-controls.png'),animations:'disabled'});

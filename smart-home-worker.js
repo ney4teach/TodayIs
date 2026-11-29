@@ -135,6 +135,10 @@
     return Array.isArray(stored) ? stored.filter(key => typeof key === 'string' && key.length <= 170) : [];
   }
 
+  function resolveFavorites(keys,aliases) {
+    return [...new Set(keys.map(key => aliases[key] || key))];
+  }
+
   async function handle(message) {
     switch (message.op) {
       case 'status': {
@@ -150,21 +154,24 @@
     if (!auth) throw failure('disconnected');
     try {
       if (message.op === 'quick') {
-        const favorites = [...new Set(await favoriteKeys())];
+        const favorites = await favoriteKeys();
         if (!favorites.length) return {items:[]};
-        const {items} = await snapshot(auth);
+        const {items,aliases} = await snapshot(auth);
         const devices = new Map(items.filter(item => item.kind !== 'scenario').map(item => [item.key,item]));
-        return {items:favorites.map(key => devices.get(key)).filter(Boolean).slice(0,3).map(item => ({
+        return {items:resolveFavorites(favorites,aliases).map(key => devices.get(key)).filter(Boolean).slice(0,3).map(item => ({
           key:item.key, name:item.name, available:item.available, confirm:item.confirm,
           power:item.controls.find(control => control.kind === 'power')?.value ?? null
         }))};
       }
       const data = await snapshot(auth,message.op === 'catalog');
       switch (message.op) {
-        case 'catalog': return {data,favorites:await favoriteKeys()};
+        case 'catalog': {
+          const {aliases,...catalog} = data;
+          return {data:catalog,favorites:resolveFavorites(await favoriteKeys(),aliases)};
+        }
         case 'favorite': {
           if (!data.items.some(item => item.key === message.key) || typeof message.selected !== 'boolean') throw failure('invalid');
-          const favorites = new Set(await favoriteKeys());
+          const favorites = new Set(resolveFavorites(await favoriteKeys(),data.aliases));
           if (message.selected && !favorites.has(message.key) && favorites.size >= 500) throw failure('favorites');
           if (message.selected) favorites.add(message.key);
           else favorites.delete(message.key);

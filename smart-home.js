@@ -16,7 +16,12 @@ const smartHome = (() => {
   };
   const modes = {auto:'Авто',cool:'Охлаждение',heat:'Обогрев',dry:'Осушение',fan:'Вентиляция',
     low:'Низкая',medium:'Средняя',high:'Высокая',quiet:'Тихо',turbo:'Турбо',eco:'Эко',
-    horizontal:'Горизонтально',vertical:'Вертикально',stationary:'Неподвижно',both:'Оба направления'};
+    horizontal:'Горизонтально',vertical:'Вертикально',stationary:'Неподвижно',both:'Оба направления',
+    alarm:'Тревога',alice:'Алиса',candle:'Свеча',dinner:'Ужин',fantasy:'Фантазия',garland:'Гирлянда',
+    jungle:'Джунгли',movie:'Кино',neon:'Неон',night:'Ночь',ocean:'Океан',party:'Вечеринка',
+    reading:'Чтение',rest:'Отдых',romance:'Романтика',siren:'Сирена'};
+  const readingLabels = {temperature:'Температура',humidity:'Влажность',battery_level:'Заряд'};
+  const numbers = new Intl.NumberFormat('ru',{maximumFractionDigits:1});
   const filters = {all:'Все',favorites:'Избранное',scenes:'Сценарии'};
   let focusIndex = 0;
   let quickRevision = 0, quickBusy = false;
@@ -233,7 +238,7 @@ const smartHome = (() => {
     shell.append(toolbar,status,media,list);
     fields.append(shell);
     let data, favorites = new Set(), home = '', filter = itemKey ? 'favorites' : 'all', busy = false, timer, isCurrent = true;
-    const expanded = new Set(itemKey ? [itemKey] : []);
+    const expanded = new Map(itemKey ? [[itemKey,'']] : []);
 
     function live() { return isCurrent && dialog.open && shell.isConnected; }
 
@@ -343,12 +348,18 @@ const smartHome = (() => {
       const row = el('form','smart-home-control');
       const label = el('label','field',control.label);
       let value;
-      if (control.kind === 'mode') {
+      if (control.kind === 'mode' || control.kind === 'toggle') {
         value = el('select');
         const placeholder = option('','Выберите режим');
         placeholder.disabled = true;
-        value.append(placeholder,...control.values.map(key => option(key,modes[key] || key.replaceAll('_',' '))));
-        value.value = control.values.includes(control.value) ? control.value : '';
+        if (control.kind === 'toggle') {
+          placeholder.textContent = 'Выберите состояние';
+          value.append(placeholder,option('true','Включено'),option('false','Выключено'));
+          value.value = control.value === null ? '' : String(control.value);
+        } else {
+          value.append(placeholder,...control.values.map(key => option(key,modes[key] || key.replaceAll('_',' '))));
+          value.value = control.values.includes(control.value) ? control.value : '';
+        }
       } else if (control.kind === 'color') {
         value = input(colorToHex(control),'color');
       } else {
@@ -366,24 +377,53 @@ const smartHome = (() => {
       row.append(label,apply);
       row.onsubmit = event => {
         event.preventDefault();
-        const next = control.kind === 'range' ? value.valueAsNumber : control.kind === 'color' ? colorFromHex(value.value,control.instance) : value.value;
+        let next = value.value;
+        if (control.kind === 'range') next = value.valueAsNumber;
+        if (control.kind === 'color') next = colorFromHex(value.value,control.instance);
+        if (control.kind === 'toggle') next = value.value === 'true';
         act(item,control.instance,next,apply);
       };
       return row;
     }
 
-    function itemRow(item) {
+    function itemCard(item) {
       const node = el('article','smart-home-item');
       node.dataset.itemKey = item.key;
       node.tabIndex = -1;
-      const line = el('div','smart-home-row');
-      const copy = el('div','smart-home-copy');
+      const visual = el('div','smart-home-device-art');
       const power = item.controls.find(control => control.kind === 'power');
       const details = item.controls.filter(control => !['power','camera'].includes(control.kind));
-      const sub = [item.kind === 'group' ? 'Группа' : '',!item.available ? 'Недоступно' :
-        power?.value === true ? 'Включено' : power?.value === false ? 'Выключено' : power ? 'Состояние неизвестно' : ''].filter(Boolean);
-      copy.append(el('strong','',item.name));
-      if (sub.length) copy.append(el('small','',sub.join(' · ')));
+      const state = !item.available ? 'Недоступно' : power?.value === true ? 'Включено' :
+        power?.value === false ? 'Выключено' : power ? 'Нет состояния' : '';
+      if (item.kind !== 'scenario') {
+        const image = el('img');
+        image.src = 'icons/smart-home/devices/'+item.artwork+'.webp';
+        image.alt = '';
+        image.width = 256;
+        image.height = 240;
+        image.decoding = 'async';
+        visual.append(image);
+      } else {
+        visual.classList.add('smart-home-scene-art');
+        visual.append(icon('smartHome'));
+      }
+      const meta = el('div','smart-home-item-meta');
+      const stateText = el('small','smart-home-state',state || (item.kind === 'group' ? 'Группа' : ''));
+      if (power?.value === true && item.available) stateText.classList.add('is-on');
+      meta.append(stateText);
+      visual.append(meta);
+      const title = el('h4','smart-home-item-name',item.name);
+      node.setAttribute('aria-label',item.name);
+      node.append(visual,title);
+      if (item.readings.length) {
+        const readings = el('dl','smart-home-readings');
+        for (const {instance,value,unit} of item.readings) {
+          const metric = el('div','smart-home-reading');
+          metric.append(el('dt','',readingLabels[instance]),el('dd','',value === null ? '—' : numbers.format(value)+' '+unit));
+          readings.append(metric);
+        }
+        node.append(readings);
+      }
       const actions = el('div','smart-home-actions');
       if (item.available && item.kind === 'scenario') actions.append(actionButton(item,'Запустить','Запустить · '+item.name,'run',null));
       if (item.available && power) {
@@ -393,6 +433,8 @@ const smartHome = (() => {
           const button = actionButton(item,label,label+' · '+item.name,'on',value);
           // Keep the same focus target when the action changes from on to off.
           if (values.length === 1) button.dataset.smartFocus = item.key+':power';
+          button.classList.add('smart-home-power');
+          if (power.value === true) button.classList.add('is-on');
           actions.append(button);
         }
       }
@@ -402,20 +444,30 @@ const smartHome = (() => {
       if (item.available && details.length) {
         const detailPanel = el('div','smart-home-details');
         detailPanel.id = 'smart-home-controls-'+(++focusIndex);
-        detailPanel.hidden = !expanded.has(item.key);
-        detailPanel.append(...details.map(control => controlField(item,control)));
-        const button = btn('Управление · '+item.name,'Управление',() => {
-          detailPanel.hidden = !detailPanel.hidden;
-          button.setAttribute('aria-expanded',String(!detailPanel.hidden));
-          if (detailPanel.hidden) expanded.delete(item.key);
-          else expanded.add(item.key);
+        const detailButtons = details.map(control => {
+          const label = {temperature_k:'Тон света',temperature:'Температура',humidity:'Задать влажность',
+            thermostat:'Режим',fan_speed:'Вентилятор',swing:'Направление'}[control.instance] || control.label;
+          const button = btn(label+' · '+item.name,label,() => {
+            if (expanded.get(item.key) === control.instance) expanded.delete(item.key);
+            else expanded.set(item.key,control.instance);
+            renderDetails();
+          });
+          button.dataset.smartFocus = item.key+':details:'+control.instance;
+          button.setAttribute('aria-controls',detailPanel.id);
+          return button;
         });
-        button.dataset.smartFocus = item.key+':details';
-        button.setAttribute('aria-expanded',String(!detailPanel.hidden));
-        button.setAttribute('aria-controls',detailPanel.id);
-        actions.append(button);
-        node.append(line,detailPanel);
-      } else node.append(line);
+        actions.append(...detailButtons);
+        function renderDetails() {
+          const selected = expanded.get(item.key);
+          detailPanel.hidden = selected === undefined;
+          detailButtons.forEach((button,index) => button.setAttribute('aria-expanded',String(selected === details[index].instance || selected === '')));
+          detailPanel.replaceChildren(...details.filter(control => selected === '' || selected === control.instance)
+            .map(control => controlField(item,control)));
+        }
+        renderDetails();
+        node.append(actions,detailPanel);
+      } else if (actions.childElementCount) node.append(actions);
+      else if (item.available && !item.readings.length) node.append(el('small','smart-home-no-actions','Управление недоступно'));
       const favorite = btn('Избранное · '+item.name,favorites.has(item.key) ? '★' : '☆',async () => {
         if (busy) return;
         busy = true;
@@ -430,7 +482,7 @@ const smartHome = (() => {
       },'smart-favorite');
       favorite.dataset.smartFocus = item.key+':favorite';
       favorite.setAttribute('aria-pressed',String(favorites.has(item.key)));
-      line.append(copy,actions,favorite);
+      meta.append(favorite);
       return node;
     }
 
@@ -473,11 +525,13 @@ const smartHome = (() => {
           const key = JSON.stringify([item.kind === 'scenario' ? '' : item.home,room?.id || label]);
           if (!sections.has(key)) {
             const section = el('section','smart-home-section');
+            const grid = el('div','smart-home-device-grid');
             section.append(el('h3','',!home && data.homes.length > 1 && place ? place+' · '+label : label));
-            sections.set(key,section);
+            section.append(grid);
+            sections.set(key,grid);
             list.append(section);
           }
-          sections.get(key).append(itemRow(item));
+          sections.get(key).append(itemCard(item));
         }
         if (!sections.size) list.append(el('p','muted',filter === 'favorites' ? 'Отметьте звёздочкой устройства, группы или сценарии.' :
           filter === 'scenes' ? 'У этого аккаунта пока нет сценариев.' : 'В этом доме пока нет устройств.'));
