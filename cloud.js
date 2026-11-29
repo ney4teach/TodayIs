@@ -222,14 +222,20 @@ async function renderCloud() {
   if (cloudStatus) {
     const status=el('small','',cloudStatus); status.setAttribute('role','status'); section.append(status);
   }
-  if (!account) renderCloudSignup(section);
+  if (!account) { section.classList.remove('cloud-profile-section'); renderCloudSignup(section); }
   else renderCloudProfile(section,account);
 }
 function renderCloudProfile(section, account) {
   const actions=[...section.querySelectorAll('button')];
   const statuses=[...section.querySelectorAll('[role="status"]')];
   const name=state.tiles.greeting.nickname;
+  const editing=settingsPage==='profile-edit';
   const card=el('div','cloud-profile');
+  section.classList.toggle('cloud-profile-section',true);
+  const pageTitle=document.getElementById('settings-page-title');
+  if(pageTitle)pageTitle.textContent=editing?'Редактирование профиля':'Профиль';
+  const backup=document.getElementById('settings-backup');
+  if(backup)backup.hidden=editing;
   const cover=el('img','cloud-profile-cover');
   cover.src='wallpapers/horizon.svg'; cover.alt='';
   const body=el('div','cloud-profile-body');
@@ -257,10 +263,24 @@ function renderCloudProfile(section, account) {
     save.disabled=false; profileSaving=false;
   };
   const connections=el('div','cloud-profile-connections');
-  connections.append(el('h4','','Вход и сохранение'),el('p','',shared ? 'Оба способа входа открывают один профиль.' : 'Подключён '+providerLabels[accountProvider(account)]));
+  connections.append(el('h4','','Привязанные аккаунты'));
+  const linked=shared ? ['yandex','telegram'] : [accountProvider(account)];
+  for(const provider of linked){
+    const row=el('div','cloud-profile-account');
+    row.append(el('strong','',providerLabels[provider]),el('span','',provider===accountProvider(account)?account.label+' · Текущий вход':'Привязан'));
+    connections.append(row);
+  }
   const controls=el('div','cloud-actions'); controls.append(...actions);
   connections.append(...statuses,controls);
-  body.append(avatar,title,providers,form,connections);card.append(cover,body);section.replaceChildren(card);
+  if(editing){
+    const back=btn('Вернуться в профиль','‹ Профиль',()=>showSettings('account'),'settings-back');
+    body.append(back,form);
+    card.append(body);
+  }else{
+    const edit=btn('Редактировать профиль','Редактировать профиль',()=>showSettings('profile-edit'),'cloud-profile-edit');
+    body.append(avatar,title,providers,edit,connections);card.append(cover,body);
+  }
+  section.replaceChildren(card);
 }
 function renderCloudSignup(section) {
   const buttons=[...section.querySelectorAll('button')];
