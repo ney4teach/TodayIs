@@ -99,8 +99,8 @@ jobs:
             await page.locator('[data-page="widgets"]').click();
             await page.locator('[data-page="clock"]').click();
             await page.locator('#dialog #close').click();
-            await page.locator('.activity-button :is(.activity-segment,.activity-mosaic)').first().waitFor();
-            await page.locator('.activity-button').click();
+            await page.locator('#board .activity-button :is(.activity-segment,.activity-mosaic)').first().waitFor();
+            await page.locator('#board .activity-button').click();
             const dialog = page.locator('#dialog');
             const total = dialog.locator('.activity-summary-copy strong');
             await total.filter({hasText: /^1\sч 22\sмин$/}).waitFor();
