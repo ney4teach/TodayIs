@@ -96,7 +96,8 @@ dialog.bookmark-confirm::backdrop {
 }
 
 #dock,
-#dialog[data-view="settings"] {
+#dialog[data-view="settings"],
+.search-engine-menu {
   --glass-blur: 7px;
   --muted: var(--glass-control-muted);
   --glass-control-background:
@@ -117,7 +118,8 @@ dialog.bookmark-confirm::backdrop {
   backdrop-filter: var(--glass-control-refraction);
 }
 
-#dock { --glass-blur: 4px; }
+#dock,
+.search-engine-menu { --glass-blur: 4px; }
 
 #dialog[data-view="settings"]::backdrop {
   background: var(--glass-settings-scrim);

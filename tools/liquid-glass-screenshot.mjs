@@ -5,6 +5,7 @@ export async function captureLiquidGlass(context, output) {
   await worker.evaluate(() => chrome.storage.sync.set({
     'gntd.theme': 'dark',
     'gntd.wall': 'horizon',
+    'gntd.engine': 'Яндекс',
     'gntd.linkCategories.demo': { id: 'demo', title: 'На каждый день' },
     'gntd.siteTiles.music': { id: 'music', categoryId: 'demo', title: 'Музыка', url: 'https://music.yandex.ru' },
     'gntd.siteTiles.maps': { id: 'maps', categoryId: 'demo', title: 'Карты', url: 'https://yandex.ru/maps' },
@@ -40,6 +41,21 @@ export async function captureLiquidGlass(context, output) {
   const { data: dockFrame } = await capture();
 
   await page.locator('#liquid-glass-preview-brand').evaluate(brand => brand.remove());
+  let searchFrame;
+  const picker = page.locator('.search-picker');
+  if (await picker.count()) {
+    await picker.click();
+    const menu = page.getByRole('menu', { name: 'Поисковые системы' });
+    await menu.waitFor();
+    const bar = await page.locator('.search-bar').boundingBox();
+    const popup = await menu.boundingBox();
+    const top = Math.max(0, Math.floor(Math.min(bar.y, popup.y) - 12));
+    const bottom = Math.min(height, Math.ceil(Math.max(bar.y + bar.height, popup.y + popup.height) + 12));
+    const { data } = await capture();
+    searchFrame = { data, top, height: bottom - top };
+    await page.keyboard.press('Escape');
+    if (await trigger.count()) await trigger.hover();
+  }
   await settings.click();
   const dialog = page.locator('#dialog[data-view="settings"]');
   await dialog.getByText('Оформление', { exact: true }).first().waitFor();
@@ -48,10 +64,10 @@ export async function captureLiquidGlass(context, output) {
   const { data: settingsFrame } = await capture();
 
   const stripHeight = 76;
-  const screenshot = await page.evaluate(async ({ dockFrame, settingsFrame, width, height, stripHeight }) => {
+  const screenshot = await page.evaluate(async ({ dockFrame, settingsFrame, searchFrame, width, height, stripHeight }) => {
     const canvas = document.createElement('canvas');
     canvas.width = width;
-    canvas.height = height + stripHeight;
+    canvas.height = height + (searchFrame?.height ?? 0) + stripHeight;
     const ctx = canvas.getContext('2d');
     const decode = async data => {
       const img = new Image();
@@ -61,8 +77,12 @@ export async function captureLiquidGlass(context, output) {
     };
     const [dock, settings] = await Promise.all([decode(dockFrame), decode(settingsFrame)]);
     ctx.drawImage(settings, 0, 0);
-    ctx.drawImage(dock, 0, height - stripHeight, width, stripHeight, 0, height, width, stripHeight);
+    if (searchFrame) {
+      const search = await decode(searchFrame.data);
+      ctx.drawImage(search, 0, searchFrame.top, width, searchFrame.height, 0, height, width, searchFrame.height);
+    }
+    ctx.drawImage(dock, 0, height - stripHeight, width, stripHeight, 0, canvas.height - stripHeight, width, stripHeight);
     return canvas.toDataURL('image/png').split(',')[1];
-  }, { dockFrame, settingsFrame, width, height, stripHeight });
+  }, { dockFrame, settingsFrame, searchFrame, width, height, stripHeight });
   await writeFile(output, Buffer.from(screenshot, 'base64'));
 }
