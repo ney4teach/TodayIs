@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <filter id="refraction" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.003 0.007" numOctaves="1" result="bend"/>
+    <feDisplacementMap in="SourceGraphic" in2="bend" scale="44" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>

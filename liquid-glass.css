@@ -1,0 +1,105 @@
+body {
+  --glass-card-fill: rgb(18 22 34 / 73%);
+  --glass-window-fill: rgb(21 25 37 / 86%);
+  --glass-sheen: rgb(255 255 255 / 12%);
+  --glass-rim: rgb(255 255 255 / 19%);
+  --glass-rim-light: rgb(255 255 255 / 42%);
+  --glass-rim-shade: rgb(0 0 0 / 32%);
+  --glass-depth: rgb(0 0 0 / 26%);
+  --glass-scrim: rgb(6 9 18 / 26%);
+  --glass-muted: #c3c0cf;
+}
+
+body.light {
+  --glass-card-fill: rgb(247 249 255 / 77%);
+  --glass-window-fill: rgb(248 250 255 / 87%);
+  --glass-sheen: rgb(255 255 255 / 26%);
+  --glass-rim: rgb(44 53 82 / 18%);
+  --glass-rim-light: rgb(255 255 255 / 84%);
+  --glass-rim-shade: rgb(41 50 79 / 17%);
+  --glass-depth: rgb(29 38 65 / 16%);
+  --glass-scrim: rgb(46 53 81 / 19%);
+  --glass-muted: #555166;
+}
+
+#board > .card,
+#dock,
+#dialog,
+dialog.bookmark-confirm,
+:is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
+  --glass-fill: var(--glass-window-fill);
+  --glass-blur: 16px;
+  --glass-tint: transparent;
+  --muted: var(--glass-muted);
+  border-color: var(--glass-rim);
+  box-shadow:
+    inset 0 1px 1px var(--glass-rim-light),
+    inset 1px 0 2px var(--glass-sheen),
+    inset -1px -1px 2px var(--glass-rim-shade),
+    0 8px 26px var(--glass-depth);
+  backdrop-filter: saturate(125%) blur(var(--glass-blur));
+  /* Distort the backdrop before blurring it so the contents stay sharp. */
+  backdrop-filter: url("liquid-glass.svg#refraction") saturate(125%) blur(var(--glass-blur));
+}
+
+#board > .card:not([data-id="greeting"]),
+#dock,
+#dialog,
+dialog.bookmark-confirm,
+:is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
+  background:
+    radial-gradient(ellipse at 100% 0, var(--glass-tint), transparent 72%),
+    linear-gradient(132deg, var(--glass-sheen), transparent 54%),
+    var(--glass-fill);
+}
+
+#board > .card {
+  --glass-fill: var(--glass-card-fill);
+  --glass-blur: 8px;
+}
+
+#board > .card[data-id="weather"] {
+  --glass-tint: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+#board > .card[data-id="music"] {
+  --glass-tint: color-mix(in srgb, var(--cover-color, var(--music-accent, var(--accent))) 18%, transparent);
+}
+
+#board > .card.moving {
+  --glass-depth: rgb(0 0 0 / 45%);
+}
+
+#dialog {
+  --glass-blur: 22px;
+  --settings-surface: var(--glass-window-fill);
+}
+
+#dialog:not([data-view="wallpaper-editor"])::backdrop,
+dialog.bookmark-confirm::backdrop {
+  background: var(--glass-scrim);
+  backdrop-filter: blur(5px);
+}
+
+#board > .card input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  #board > .card,
+  #dock,
+  #dialog,
+  dialog.bookmark-confirm,
+  :is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
+    background: var(--glass);
+    border-color: currentColor;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
+
+  #board > .card[data-id="greeting"] { color: var(--ink); }
+
+  #dialog:not([data-view="wallpaper-editor"])::backdrop,
+  dialog.bookmark-confirm::backdrop { backdrop-filter: none; }
+}
