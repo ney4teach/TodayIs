@@ -101,7 +101,7 @@ class MediaHost
         return null;
     }
 
-    static bool OpenYandexMusic()
+    static string FindYandexTarget()
     {
         string target = null;
         foreach (var root in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }) {
@@ -116,14 +116,79 @@ class MediaHost
         }
         if (target == null) {
             using (var protocol = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey("yandexmusic")) {
-                if (protocol == null || protocol.GetValue("URL Protocol") == null) return false;
+                if (protocol == null || protocol.GetValue("URL Protocol") == null) return null;
             }
             target = "yandexmusic://";
         }
+        return target;
+    }
+
+    static void OpenWithExplorer(string target)
+    {
         // Explorer launches the desktop app outside Chrome's native-host process tree.
         var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
         using (System.Diagnostics.Process.Start(explorer, "\"" + target + "\"")) { }
+    }
+
+    static bool OpenYandexMusic()
+    {
+        string target = FindYandexTarget();
+        if (target == null) return false;
+        OpenWithExplorer(target);
         return true;
+    }
+
+    static readonly Dictionary<string,string> playerNames = new Dictionary<string,string> {
+        { "yandex", "Яндекс Музыка" }, { "spotify", "Spotify" },
+        { "apple", "Apple Music" }, { "soundcloud", "SoundCloud" }
+    };
+
+    static string PlayerId(string name, string appId)
+    {
+        if (String.Equals(name, "Yandex Music", StringComparison.OrdinalIgnoreCase) ||
+            String.Equals(name, "Яндекс.Музыка", StringComparison.OrdinalIgnoreCase)) return "yandex";
+        if (String.Equals(name, "SoundCloud Desktop Player", StringComparison.OrdinalIgnoreCase)) return "soundcloud";
+        if (appId.StartsWith("SpotifyAB.SpotifyMusic_", StringComparison.OrdinalIgnoreCase)) return "spotify";
+        if (appId.StartsWith("AppleInc.AppleMusicWin_", StringComparison.OrdinalIgnoreCase)) return "apple";
+        return playerNames.FirstOrDefault(player =>
+            String.Equals(player.Value, name, StringComparison.OrdinalIgnoreCase)).Key;
+    }
+
+    static Dictionary<string,Action> FindPlayers()
+    {
+        var players = new Dictionary<string,Action>();
+        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+        dynamic folder = shell.NameSpace("shell:AppsFolder");
+        if (folder != null) {
+            foreach (object entry in folder.Items()) {
+                dynamic item = entry;
+                string id = PlayerId((string)item.Name, (string)item.Path ?? "");
+                if (id != null && !players.ContainsKey(id)) players.Add(id, () => item.InvokeVerb());
+            }
+        }
+        if (!players.ContainsKey("yandex")) {
+            string target = FindYandexTarget();
+            if (target != null) players.Add("yandex", () => OpenWithExplorer(target));
+        }
+        return players;
+    }
+
+    static object RespondToPlayerRequest(string action, Dictionary<string,object> request)
+    {
+        stage = "Поиск установленных плееров";
+        if (action == "listPlayers") {
+            var players = FindPlayers();
+            return new { players = playerNames.Where(player => players.ContainsKey(player.Key))
+                .Select(player => new { id = player.Key, label = player.Value }).ToArray() };
+        }
+        object value;
+        string id = request.TryGetValue("player", out value) ? value as string : null;
+        Action open;
+        if (id == null || !playerNames.ContainsKey(id) || !FindPlayers().TryGetValue(id, out open))
+            return new { opened = false, message = "Плеер больше не доступен." };
+        stage = "Открытие " + playerNames[id];
+        open();
+        return new { opened = true };
     }
 
     static object LaunchYandex()
@@ -150,9 +215,11 @@ class MediaHost
 
     static object Respond(Dictionary<string,object> request)
     {
+        string action = (string)request["action"];
+        if (action == "listPlayers" || action == "openPlayer") return RespondToPlayerRequest(action, request);
         stage = "Подключение к медиаслужбе";
         if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
-        if ((string)request["action"] == "launchYandex") return LaunchYandex();
+        if (action == "launchYandex") return LaunchYandex();
         stage = "Чтение списка плееров";
         var current = manager.GetCurrentSession();
         var list = manager.GetSessions();
@@ -204,7 +271,6 @@ class MediaHost
         string sourceId = session == null ? null : handles[session];
         if (displayed != sourceId) { displayed = sourceId; generation++; coverKey = null; }
         if (session == null) return new { status = "idle", sources };
-        string action = (string)request["action"];
         stage = "Чтение состояния плеера";
         var info = session.GetPlaybackInfo();
         var controls = info == null ? null : info.Controls;
@@ -283,4 +349,3 @@ class MediaHost
         }
     }
 }
-
