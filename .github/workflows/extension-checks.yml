@@ -1,0 +1,23 @@
+name: Extension and cloud checks
+
+on:
+  push:
+    branches: [main, integration/main-readme]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  models-and-cloud:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check client syntax
+        run: for file in *.js; do node --check "$file"; done
+      - name: Check profiles, backups, identities, tasks and smart home
+        run: node --test server/client.test.mjs server/server.test.mjs server/backup.test.mjs server/telegram.test.mjs tools/tasks.test.mjs tools/smart-home.test.mjs

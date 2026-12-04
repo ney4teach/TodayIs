@@ -1,0 +1,169 @@
+.card[data-id=smartHome] {container-type:size}
+.card[data-id=smartHome] .inside {padding:0;overflow:hidden;gap:0}
+.smart-home-open {
+  width:100%;height:100%;display:flex;align-items:center;gap:clamp(4px,4cqw,12px);
+  padding:clamp(5px,5cqw,20px);border:0;border-radius:inherit;background:transparent;
+  color:var(--ink);text-align:left;font-weight:600;
+}
+.smart-home-open:focus-visible {outline-offset:-4px}
+.smart-home-open .ico,.smart-home-arrow {color:var(--soft)}
+.smart-home-arrow {margin-left:auto;font-size:1.5em;line-height:1}
+@container (width < 118px) {
+  .smart-home-open {justify-content:center;text-align:center;flex-direction:column}
+  .smart-home-arrow {display:none}
+}
+@container (width < 69px) {
+  .smart-home-open span {display:none}
+}
+
+.smart-home-quick:empty {display:none}
+.smart-home-quick:not(:empty) {
+  display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;
+  flex:none;padding:0 clamp(5px,3cqw,15px) clamp(7px,4cqh,13px);
+}
+.smart-home-open:has(+ .smart-home-quick:not(:empty)) {
+  height:auto;flex:0 1 auto;min-height:0;
+  flex-direction:row;justify-content:flex-start;text-align:left;gap:6px;
+  padding:clamp(0px,(100cqh - 104px) / 3,12px) clamp(5px,3cqw,15px);
+}
+.smart-home-open > span:not(.smart-home-arrow) {
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.smart-home-quick-name {
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  flex:1;min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:1.2;
+}
+.smart-home-quick-device {
+  display:flex;align-items:center;gap:5px;min-width:0;min-height:32px;
+  padding:3px clamp(4px,2cqw,9px);border-radius:9px;text-align:left;font-size:.9em;
+}
+.smart-home-quick-device img {
+  width:clamp(16px,8cqw,25px);height:22px;min-width:0;object-fit:contain;
+}
+.smart-home-quick-device[aria-pressed=true] {
+  color:var(--soft);background:color-mix(in srgb,var(--accent) 14%,var(--field));
+}
+.smart-home-quick-device[aria-disabled=true] {opacity:.65;cursor:progress}
+.smart-home-quick-switch {
+  position:relative;width:20px;height:12px;flex:none;border-radius:999px;
+  border:1px solid currentColor;color:var(--muted);
+}
+.smart-home-quick-switch::before {
+  content:'';position:absolute;inset:2px auto 2px 2px;aspect-ratio:1;border-radius:50%;background:currentColor;
+}
+[aria-pressed=true] > .smart-home-quick-switch {color:var(--soft)}
+[aria-pressed=true] > .smart-home-quick-switch::before {inset-inline: auto 2px}
+.smart-home-quick-arrow {flex:none;color:var(--muted)}
+@container (width < 360px) and (height >= 84px) {
+  .smart-home-quick:not(:empty) {
+    grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;
+    padding-bottom:clamp(7px,7cqh,13px);
+  }
+  .smart-home-quick-device:is(:only-child,:nth-child(3)) {grid-column:1 / -1}
+  .smart-home-quick-device {min-height:clamp(26px,26cqh,38px);padding-block:1px}
+}
+@container (width < 210px) and (height >= 102px) {
+  .smart-home-quick:not(:empty) {grid-template-columns:minmax(0,1fr);gap:3px;padding-bottom:4px}
+  .smart-home-quick-device {min-height:24px}
+  .smart-home-quick-device img {height:18px}
+}
+@container (width < 210px) or (height < 104px) {
+  .smart-home-quick-name {-webkit-line-clamp:1}
+}
+@container (width < 69px) or (height < 59px) {
+  .smart-home-quick:not(:empty) {display:none}
+  .smart-home-open:has(+ .smart-home-quick:not(:empty)) {flex:1;justify-content:center}
+}
+
+#dialog[data-view="smart-home"] {
+  --smart-home-inset:clamp(12px,3vw,24px);
+  width:min(46rem,94vw);max-height:min(88dvh,940px);padding:0;overflow:hidden;
+}
+#dialog[data-view="smart-home"][open] {display:grid;grid-template-rows:auto minmax(0,1fr)}
+#dialog[data-view="smart-home"] > header {
+  padding:14px var(--smart-home-inset) 10px;
+}
+#dialog[data-view="smart-home"] > #fields {
+  min-height:0;margin:0;padding:8px var(--smart-home-inset) var(--smart-home-inset);
+  overflow:auto;scrollbar-width:thin;
+}
+.smart-home-panel,.smart-home-list,.smart-home-details,.smart-settings {display:grid;gap:12px;min-width:0}
+.smart-home-details[hidden] {display:none}
+.smart-home-toolbar,.smart-home-tabs,.smart-home-actions {
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;
+}
+.smart-home-toolbar :is(select,.settings-select) {max-width:100%;flex:1 1 10rem}
+.smart-provider {color:var(--muted);margin-right:auto}
+.smart-home-tabs button[aria-pressed=true] {
+  color:var(--soft);border-color:var(--soft);background:color-mix(in srgb,var(--accent) 14%,var(--field));
+}
+.smart-status {margin:0;overflow-wrap:anywhere}
+.smart-status:empty,.smart-home-media:empty {display:none}
+.smart-home-media video {display:block;width:100%;max-height:45vh;border-radius:12px;background:#000;margin-top:8px}
+.smart-home-section {display:grid;gap:9px}
+.smart-home-section h3 {margin:7px 0 0;color:var(--ink);font-size:1em;font-weight:650}
+.smart-home-device-grid {
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%, 240px),1fr));align-items:stretch;gap:10px;
+}
+.smart-home-item {
+  display:flex;flex-direction:column;min-width:0;gap:8px;padding:10px;
+  background:var(--field);border:1px solid var(--line);border-radius:16px;scroll-margin-top:8px;
+}
+.smart-home-item:focus-visible {outline:2px solid var(--soft);outline-offset:-2px}
+.smart-home-device-art {
+  display:grid;place-items:end center;min-height:123px;position:relative;isolation:isolate;
+  border-radius:11px;background:color-mix(in srgb,var(--ink) 4%,transparent);
+}
+.smart-home-device-art img {
+  display:block;width:min(100%,126px);height:104px;object-fit:contain;
+  filter:drop-shadow(0 5px 6px #0003);
+}
+.smart-home-scene-art {min-height:72px;place-items:center}
+.smart-home-scene-art .ico {width:30px;height:30px;color:var(--soft)}
+.smart-home-item-meta {
+  position:absolute;inset:6px 6px auto;display:flex;align-items:start;justify-content:space-between;gap:4px;
+  pointer-events:none;
+}
+.smart-home-state {
+  max-width:calc(100% - 38px);padding:3px 6px;border-radius:7px;background:var(--glass);
+  color:var(--muted);font-size:.72em;overflow-wrap:anywhere;
+}
+.smart-home-state:empty {visibility:hidden}
+.smart-home-state.is-on {color:var(--soft)}
+.smart-home-item-name {margin:0;font-size:1.03em;font-weight:650;overflow-wrap:anywhere}
+.smart-home-no-actions {margin-top:auto;color:var(--muted);font-size:.82em}
+.smart-home-readings {display:flex;flex-wrap:wrap;gap:4px;margin:0}
+.smart-home-reading {
+  display:flex;gap:4px;align-items:center;flex-wrap:wrap;padding:2px 5px;border:1px solid var(--line);
+  border-radius:6px;font-size:.77em;color:var(--muted);
+}
+.smart-home-reading dd {margin:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.smart-home-actions {margin-top:auto;align-items:stretch}
+.smart-home-panel button {min-height:34px;max-width:100%}
+.smart-home-actions button {flex:1 1 auto;padding:5px 7px;font-size:.82em;overflow-wrap:anywhere}
+.smart-home-actions .smart-home-power.is-on,.smart-home-actions button[aria-expanded=true] {
+  border-color:color-mix(in srgb,var(--soft) 65%,var(--line));color:var(--soft);
+  background:color-mix(in srgb,var(--accent) 15%,var(--field));
+}
+.smart-home-panel button[aria-disabled=true] {opacity:.6;cursor:progress}
+.smart-home-panel .smart-favorite {
+  flex:none;width:32px;min-height:32px;padding:0;font-size:1.25em;background:var(--glass);pointer-events:auto;
+}
+.smart-favorite[aria-pressed=true] {color:var(--soft)}
+.smart-home-details:not([hidden]) {padding-top:8px;border-top:1px solid var(--line)}
+.smart-home-control {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:8px}
+.smart-home-control input[type=color] {width:100%;min-height:36px;padding:3px 6px}
+.smart-home-control select,.smart-home-control input {max-width:100%}
+.smart-settings p {margin:0;overflow-wrap:anywhere}
+#dialog[data-view="settings"]:has(.smart-settings):not(:has(.settings-navigation)) {width:min(33rem,calc(100vw - 24px))}
+.smart-settings a {color:var(--soft);text-decoration:underline;text-underline-offset:2px}
+.smart-settings-form:not([hidden]) {display:grid;gap:8px}
+.smart-settings-form button {justify-self:start}
+.smart-first-steps,.smart-guide-example {border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.smart-first-steps > summary {font-weight:600}
+.smart-settings summary {cursor:pointer}
+.smart-settings summary:focus-visible {outline:2px solid var(--soft);outline-offset:3px}
+.smart-guide {margin:10px 0 0;padding-left:1.35em;display:grid;gap:12px}
+.smart-guide li > * {margin-top:5px}
+.smart-guide-example {margin-top:6px;padding:5px 8px}
+.smart-guide-example img {display:block;width:100%;height:auto;border-radius:6px;margin-top:8px}
