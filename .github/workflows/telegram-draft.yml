@@ -59,7 +59,8 @@ jobs:
           const overview = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'integration/main-readme';
           const wallpaper = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/wallpaper-editor';
           const liquidGlass = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/liquid-glass';
-          const music = process.env.SCREENSHOT === 'music' || /^music\//.test(data.head?.ref || '');
+          const musicPlayers = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/music-installed-players';
+          const music = process.env.SCREENSHOT === 'music' || musicPlayers || /^music\//.test(data.head?.ref || '');
           const layout = /^layout\/editor(?:-|$)/.test(data.head?.ref || '');
           const settings = /^settings\//.test(data.head?.ref || '');
           const settingsDesign = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'settings/two-column';
@@ -76,6 +77,7 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, 'activity=true\nref=' + ref + '\nlayout=' + layout + '\nmusic=' + music + '\nsettings=' + settings + '\ndock=' + dock + '\nbookmarks=' + bookmarks + '\nbackup=' + backup + '\nwallpaper=' + wallpaper + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'tasks=' + tasks + '\nsettings_design=' + settingsDesign + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'liquid_glass=' + liquidGlass + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'music_players=' + musicPlayers + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'overview=' + overview + '\n');
           NODE
       - uses: actions/checkout@v4
@@ -89,6 +91,7 @@ jobs:
         env:
           WALLPAPER_SCREENSHOT: ${{ steps.version.outputs.wallpaper }}
           MUSIC_SCREENSHOT: ${{ steps.version.outputs.music }}
+          MUSIC_PLAYERS_SCREENSHOT: ${{ steps.version.outputs.music_players }}
           LAYOUT_SCREENSHOT: ${{ steps.version.outputs.layout }}
           SETTINGS_SCREENSHOT: ${{ steps.version.outputs.settings }}
           SETTINGS_DESIGN_SCREENSHOT: ${{ steps.version.outputs.settings_design }}
@@ -244,6 +247,11 @@ jobs:
               return;
             }
             if (process.env.MUSIC_SCREENSHOT === 'true') {
+              if (process.env.MUSIC_PLAYERS_SCREENSHOT === 'true') {
+                const {captureMusicPlayers} = await import('./extension/tools/music-players-screenshot.mjs');
+                await captureMusicPlayers(context, worker, 'todayis-activity.png');
+                return;
+              }
               const {captureMusicPause} = await import('./extension/tools/music-pause-screenshot.mjs');
               await captureMusicPause(context, worker, 'todayis-activity.png');
               return;

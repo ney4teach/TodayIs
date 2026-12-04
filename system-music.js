@@ -15,27 +15,79 @@ const systemMusic = (() => {
   window.addEventListener('storage', event => {
     if (event.key === pinKey) selectSource(event.newValue || '', '');
   });
-  let launching = false;
-  async function launchYandex() {
+  const lastPlayerKey = 'gntd-music-last-player';
+  let players, playerRequest, launching = false;
+
+  function readPlayers() {
+    if (playerRequest) return playerRequest;
+    playerRequest = (async () => {
+      try {
+        // Older hosts expect a generation on any action other than read.
+        const reply = await chrome.runtime.sendNativeMessage('gntd.media',{action:'listPlayers',generation:null});
+        if (reply?.status === 'error') throw new Error(reply.detail);
+        const next = Array.isArray(reply?.players) ? reply.players : null;
+        if (JSON.stringify(players) !== JSON.stringify(next)) {
+          players = next;
+          redrawMusic();
+        }
+        return next;
+      } catch {
+        return undefined;
+      } finally {
+        playerRequest = null;
+      }
+    })();
+    return playerRequest;
+  }
+
+  async function openPlayer(player) {
     if (launching) return;
     launching = true;
-    drawOne('music');
+    redrawMusic();
     try {
-      const reply = await chrome.runtime.sendNativeMessage('gntd.media',{action:'launchYandex'});
-      if (reply?.app) selectSource(reply.app,'');
-      toast(reply?.message || reply?.detail || 'Обновите компонент через media-host/install.cmd');
+      const request = player ? {action:'openPlayer',player:player.id} : {action:'launchYandex'};
+      const reply = await chrome.runtime.sendNativeMessage('gntd.media',request);
+      if (reply?.opened) {
+        localStorage.setItem(lastPlayerKey,player.id);
+        if (pin) selectSource('','');
+      } else {
+        if (reply?.app) selectSource(reply.app,'');
+        toast(reply?.message || reply?.detail || 'Обновите компонент через media-host/install.cmd');
+      }
     } catch {
       toast('Для запуска подключите компонент через media-host/install.cmd');
     } finally {
       launching = false;
-      drawOne('music');
+      redrawMusic();
     }
   }
-  function launchButton() {
-    const label = launching ? 'Запускаем…' : 'Включить Яндекс Музыку';
-    const button = btn(label,label,launchYandex);
-    button.dataset.musicControl = 'launch';
-    button.disabled = launching;
+
+  async function choosePlayer(showList) {
+    if (launching) return;
+    const installed = await readPlayers();
+    if (dialog.open) return;
+    if (installed === undefined) return toast('Не удалось получить список плееров Windows');
+    if (installed === null) return openPlayer();
+    if (!installed.length) return toast('Поддерживаемые плееры не найдены');
+    const last = installed.find(player => player.id === localStorage.getItem(lastPlayerKey));
+    if (!showList && (last || installed.length === 1)) return openPlayer(last || installed[0]);
+    modal('Открыть плеер','music-launch');
+    const list = last ? [last,...installed.filter(player => player !== last)] : installed;
+    for (const player of list) {
+      fields.append(btn('Открыть ' + player.label,player.label,() => {
+        dialog.close();
+        openPlayer(player);
+      }));
+    }
+    fields.firstElementChild?.focus();
+  }
+
+  function launchButton(showList = false, icon = '') {
+    const label = launching ? 'Открываем…' : showList ? 'Выбрать плеер' : 'Открыть плеер';
+    const button = btn(label,icon || label,() => choosePlayer(showList));
+    button.dataset.musicControl = showList ? 'choose-player' : 'launch';
+    if (showList || players?.length > 1) button.setAttribute('aria-haspopup','dialog');
+    button.setAttribute('aria-disabled',String(launching));
     return button;
   }
   function sourcePicker() {
@@ -58,9 +110,7 @@ const systemMusic = (() => {
       cycle.setAttribute('aria-pressed',String(Boolean(pin && current)));
       group.append(cycle);
     }
-    const launch = launchButton();
-    launch.textContent = '↗';
-    group.append(launch);
+    group.append(launchButton(true,'↗'));
     return group;
   }
   function clock(seconds) {
@@ -216,6 +266,8 @@ const systemMusic = (() => {
         if (pin && next.sources && !next.sources.some(s => s.app === pin)) handle = '';
         if (next.accepted === false) toast('Плеер отклонил команду');
         update(next);
+        if (players === undefined && (next.status === 'active' || next.status === 'idle'))
+          void readPlayers().then(result => { if (result === undefined && players === undefined) players = null; });
         if (queued && !changingTrack && queued.generation === next.generation) {
           const {action, payload} = queued;
           queued = null;
@@ -263,15 +315,14 @@ const systemMusic = (() => {
     start();
     if (media.status !== 'active') {
       if (media.status === 'idle') {
-        if (state.track && !pin && !media.sources?.length) {
-          n.append(launchButton());
-          return false;
-        }
         const empty = el('div','music-empty');
         if (media.sources?.length) empty.append(sourcePicker());
-        else empty.append(launchButton());
-        n.append(empty);
-        return true;
+        else if (!state.track || pin || players?.length || !players) {
+          empty.append(launchButton());
+          if (players?.length > 1) empty.append(launchButton(true,'▾'));
+        }
+        if (empty.childElementCount) n.append(empty);
+        return !state.track || Boolean(pin || media.sources?.length);
       }
       if (state.track) return false;
       const labels = { idle: 'Сейчас ничего не играет', connecting: 'Ищем плеер…',
