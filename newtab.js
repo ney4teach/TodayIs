@@ -93,9 +93,11 @@ function normalizeWidgetScale(value) {
 
 const accentPalette = {
   '#6366f1':'Индиго', '#1683d8':'Синий', '#0e9384':'Бирюзовый',
-  '#439258':'Зелёный', '#c77916':'Янтарный', '#d24d67':'Розовый', '#a057cf':'Фиолетовый'
+  '#439258':'Зелёный', '#6e966f':'Шалфейный', '#c77916':'Янтарный', '#d24d67':'Розовый', '#a057cf':'Фиолетовый'
 };
 const defaultAccent = '#6366f1';
+const fontOptions = [['segoe', 'Segoe UI'], ['verdana', 'Verdana']];
+const textSizeOptions = [['standard', 'Обычный'], ['large', 'Крупный'], ['extra-large', 'Очень крупный']];
 let sampledWallpaper = '';
 let wallpaperAccent = defaultAccent;
 
@@ -160,6 +162,8 @@ function normalize(raw={}){raw=raw&&typeof raw==='object'?raw:{};const list=v=>A
  s.tasks=normalizeTaskRecords(raw.tasks);
  s.events=(Array.isArray(raw.events)?raw.events:[]).filter(r=>r&&typeof r.id==='string'&&typeof r.text==='string'&&r.text.trim()&&/^\d{4}-\d\d-\d\d$/.test(r.date)).map(normalizeCalendarEvent).filter(Boolean);
  s.accentMode=one(raw.accentMode,['manual','wallpaper'],'manual');
+ s.font=one(raw.font,fontOptions.map(([value])=>value),'segoe');
+ s.textSize=one(raw.textSize,textSizeOptions.map(([value])=>value),'standard');
  s.accentColor=one(raw.accentColor,Object.keys(accentPalette),defaultAccent);
  Object.assign(s, normalizeCustomBookmarks(raw));
  s.cities=Array.isArray(raw.cities)?raw.cities.filter(validWeatherCity):[];
@@ -270,7 +274,7 @@ function modal(title,key){
    fields.hidden=false;
  }
  activeDialog=key;dialog.dataset.view=key;dialog.querySelector('h2').textContent=title;fields.replaceChildren();if(!dialog.open)dialog.showModal()}
-function field(label,input){const l=el('label','field',label);l.append(input);fields.append(l)}
+function field(label,input,host=fields){const l=el('label','field settings-setting-row',label);l.append(input);host.append(l)}
 function input(value='',type='text'){const n=el('input');n.type=type;n.value=value;return n}
 function formSave(label,fn){const form=el('form');form.style.display='contents';form.append(...fields.childNodes);const b=el('button',activeDialog==='settings'?'settings-primary':'',label);b.type='submit';form.append(b);fields.append(form);form.onsubmit=e=>{e.preventDefault();fn()}}
 function musicSettings(){showSettings('music')}
@@ -1190,6 +1194,17 @@ function contents(id,n){const now=new Date();
 function drawOne(id){const card=board.querySelector('[data-id="'+id+'"]');if(!card)return;const n=card.querySelector('.inside');n.replaceChildren();contents(id,n)}
 function wallpaperUrl(){return wallpaperEditor.image()}
 
+function applyTypography() {
+  document.body.dataset.font = state.font;
+  document.body.dataset.textSize = state.textSize;
+  for (const [key, id] of [['font', 'settings-font'], ['textSize', 'settings-text-size']]) {
+    const select = document.getElementById(id);
+    if (!select || select.value === state[key]) continue;
+    select.value = state[key];
+    for (const option of select.options) option.toggleAttribute('selected', option.selected);
+  }
+}
+
 const lightPreference=matchMedia('(prefers-color-scheme: light)');
 function applyTheme(){
   document.body.classList.toggle('light',state.theme==='light'||(state.theme==='system'&&lightPreference.matches));
@@ -1205,7 +1220,7 @@ function draw(){cancelGesture();applyTheme();wallpaperEditor.draw();board.style.
  } board.append(card)}updateWidgetScale();dock()}
 function updateStatus(){const n=$('#sync');if(n)n.textContent=syncStatus}
 let readRevision=0;
-async function refresh(){const revision=++readRevision;const account=await cloudAccount();const next=unpack(await dashboardData(account));if(revision!==readRevision)return;const wallpaperChanged=await wallpaperEditor.load(account,()=>revision===readRevision);if(revision!==readRevision)return;const prev=state;state=next;if(wallpaperChanged)wallpaperEditor.draw();updateAccent();syncAccentFields();if(prev.widgetScale!==next.widgetScale&&widgetScalePreview===null)updateWidgetScale();syncStatus=account?'Облачный профиль · локальная копия':'Сохранено в профиле браузера';updateStatus();if(prev.track!==next.track){audio.pause();audio.removeAttribute('src');audio.load();musicError=''}const keys=Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(prev[k]));if(!board.children.length||keys.some(k=>['order','hidden','tiles','theme','wall','alignX','alignY','manage','positions'].includes(k)))draw();else for(const k of keys){const id=({bookmarkSource:'bookmarks',linkCategories:'bookmarks',siteTiles:'bookmarks',bookmarkFolder:'bookmarks',cities:'weather',weatherCity:'weather',events:'calendar',engine:'search',track:'music',trackName:'music',musicTint:'music'})[k]||k;if(ids.includes(id))drawOne(id)}if(keys.includes('tasks')){if(!keys.includes('events'))drawOne('calendar');renderTasksView()}if(dialog.open&&activeDialog==='bookmark-search'&&keys.some(k=>['bookmarkSource','linkCategories','siteTiles'].includes(k)))updateBookmarkResults();if(activeDialog==='settings'&&dialog.open&&((wallpaperChanged&&['appearance','wallpaper'].includes(settingsPage))||keys.some(k=>({appearance:['theme','wall'],wallpaper:['wall'],search:['engine'],widgets:['hidden','order'],account:[],clock:['clock'],bookmarks:['bookmarkFolder','bookmarkSource','linkCategories','siteTiles']}[settingsPage]||['hidden','theme','wall','engine']).includes(k))))showSettings(settingsPage)}
+async function refresh(){const revision=++readRevision;const account=await cloudAccount();const next=unpack(await dashboardData(account));if(revision!==readRevision)return;const wallpaperChanged=await wallpaperEditor.load(account,()=>revision===readRevision);if(revision!==readRevision)return;const prev=state;state=next;applyTypography();if(wallpaperChanged)wallpaperEditor.draw();updateAccent();syncAccentFields();if(prev.widgetScale!==next.widgetScale&&widgetScalePreview===null)updateWidgetScale();syncStatus=account?'Облачный профиль · локальная копия':'Сохранено в профиле браузера';updateStatus();if(prev.track!==next.track){audio.pause();audio.removeAttribute('src');audio.load();musicError=''}const keys=Object.keys(next).filter(k=>JSON.stringify(next[k])!==JSON.stringify(prev[k]));if(!board.children.length||keys.some(k=>['order','hidden','tiles','theme','wall','alignX','alignY','manage','positions'].includes(k)))draw();else for(const k of keys){const id=({bookmarkSource:'bookmarks',linkCategories:'bookmarks',siteTiles:'bookmarks',bookmarkFolder:'bookmarks',cities:'weather',weatherCity:'weather',events:'calendar',engine:'search',track:'music',trackName:'music',musicTint:'music'})[k]||k;if(ids.includes(id))drawOne(id)}if(keys.includes('tasks')){if(!keys.includes('events'))drawOne('calendar');renderTasksView()}if(dialog.open&&activeDialog==='bookmark-search'&&keys.some(k=>['bookmarkSource','linkCategories','siteTiles'].includes(k)))updateBookmarkResults();if(activeDialog==='settings'&&dialog.open&&((wallpaperChanged&&['appearance','wallpaper'].includes(settingsPage))||keys.some(k=>({appearance:['theme','wall'],wallpaper:['wall'],search:['engine'],widgets:['hidden','order'],account:[],clock:['clock'],bookmarks:['bookmarkFolder','bookmarkSource','linkCategories','siteTiles']}[settingsPage]||['hidden','theme','wall','engine']).includes(k))))showSettings(settingsPage)}
 let dockListeners;
 function dock(){
   const d=$('#dock');
@@ -1260,14 +1275,16 @@ function dock(){
     open();
   }
 
-  actions.append(
-    btn('Изменить раскладку','Изменить раскладку',()=>{edit=normalize(state);draw()}),
-    btn('Выравнивание','Выравнивание',()=>openDialog(()=>showSettings('layout','#layout-alignment'))),
-    btn('Автосортировка','Автосортировка',sortLayout)
-  );
-  const open=btn('Настройки','Настройки',()=>openDialog(settings));
-  open.prepend(icon('settings'));
-  actions.append(open);
+  for (const [label, glyph, action] of [
+    ['Изменить раскладку', 'manage', () => { edit = normalize(state); draw(); }],
+    ['Выравнивание', 'layout', () => openDialog(() => showSettings('layout', '#layout-alignment'))],
+    ['Автосортировка', 'sort', sortLayout],
+    ['Настройки', 'settings', () => openDialog(settings)],
+  ]) {
+    const button = btn(label, label, action);
+    button.prepend(icon(glyph));
+    actions.append(button);
+  }
   d.append(trigger,drawer);
   expand(false);
   const {signal}=dockListeners=new AbortController();
@@ -1309,7 +1326,7 @@ function sortLayout() {
     s.positions={};
   });
 }
-function selectField(label,options,value,fn){const q=el('select');for(const [k,t] of options){const o=el('option','',t);o.value=k;q.append(o)}q.value=value;q.onchange=()=>fn(q.value);field(label,q);return q}
+function selectField(label,options,value,fn,host=fields){const q=el('select');for(const [k,t] of options){const o=el('option','',t);o.value=k;q.append(o)}q.value=value;q.onchange=()=>fn(q.value);field(label,q,host);return q}
 const settingsTitles={appearance:'Оформление',search:'Поиск',widgets:'Виджеты',layout:'Раскладки',account:'Профиль'};
 const settingsIcons={appearance:'appearance',search:'search',widgets:'manage',layout:'layout',account:'account'};
 paths.layout='m12 3 9 5-9 5-9-5 9-5z M3 12l9 5 9-5 M3 16l9 5 9-5';
@@ -1321,6 +1338,8 @@ const settingsOptions=[
   ['wallpaper','Ссылка на обои','.settings-url input','URL адрес картинка фон'],
   ['appearance','Акцентный цвет','#accent-mode','цвет палитра акцент по обоям'],
   ['appearance','Масштаб виджетов','#widget-scale','масштаб карточек размер всех виджетов'],
+  ['appearance','Шрифт','#settings-font','гарнитура Segoe UI Verdana'],
+  ['appearance','Размер текста','#settings-text-size','увеличить шрифт крупный текст'],
   ['search','Поисковая система','#settings-engine','яндекс google гугл duckduckgo поиск'],
   ['clock','Циферблат','[name="clock-face"]:checked','часы стрелочный аналоговый цифровой время'],
   ['clock','Изображение на диаграмме','[name="clock-activityCenter"]:checked','часы маскот логотип активность'],
@@ -1599,6 +1618,15 @@ function showSettings(page,target,fromSearch=false){
     themeFields(colors);
     accentFields(colors);
     wallpaperSetting();
+    const typography = settingsGroup('Текст');
+    selectField('Шрифт', fontOptions, state.font, async value => {
+      await change(s => s.font = value);
+      applyTypography();
+    }, typography).id = 'settings-font';
+    selectField('Размер текста', textSizeOptions, state.textSize, async value => {
+      await change(s => s.textSize = value);
+      applyTypography();
+    }, typography).id = 'settings-text-size';
     widgetScaleField(settingsGroup('Размеры'));
   }else if(wallpaperPage){
     wallpaperEditor.fieldsForSettings();

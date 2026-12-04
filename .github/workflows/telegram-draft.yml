@@ -56,7 +56,7 @@ jobs:
           });
           if (!response.ok) throw new Error('GitHub не вернул версию расширения.');
           const data = await response.json();
-          const overview = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'integration/main-readme';
+          const overview = process.env.SCREENSHOT === 'auto' && ['integration/main-readme', 'codex/design-system'].includes(data.head?.ref);
           const wallpaper = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/wallpaper-editor';
           const liquidGlass = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/liquid-glass';
           const music = process.env.SCREENSHOT === 'music' || /^music\//.test(data.head?.ref || '');

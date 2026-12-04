@@ -12,7 +12,7 @@ const TodayIsBackup = (() => {
     order:'array', hidden:'array', tiles:'object', theme:'string', wall:'string', engine:'string',
     alignX:'string', alignY:'string', manage:'boolean', musicTint:'boolean', track:'string',
     trackName:'string', quote:'object', weather:'object', accentMode:'string', accentColor:'string',
-    positions:'object', weatherCity:'string'
+    positions:'object', weatherCity:'string', font:'string', textSize:'string'
   };
   const recordTypes = ['tasks','events','cities','linkCategories','siteTiles'];
   const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
