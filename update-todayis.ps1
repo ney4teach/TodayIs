@@ -24,9 +24,11 @@ try {
     $source = Join-Path $unpacked 'TodayIs-main'
     $incoming = Get-Content -LiteralPath (Join-Path $source 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($incoming.name -ne $installed.name -or $incoming.manifest_version -ne 3 -or
-        $incoming.chrome_url_overrides.newtab -ne 'newtab.html' -or
-        [string]$incoming.key -cne [string]$installed.key) {
+        $incoming.chrome_url_overrides.newtab -ne 'newtab.html') {
         throw 'The archive manifest does not match the installed extension.'
+    }
+    if ([string]$incoming.key -cne [string]$installed.key) {
+        throw 'This update changes the extension ID. Install it in a new folder and follow the migration steps: https://github.com/ney4teach/TodayIs#обновление-с-прежней-установки'
     }
 
     $required = @('manifest.json', 'newtab.html', 'newtab.js', 'newtab.css', 'activity-worker.js', 'bookmarks.js',
@@ -38,7 +40,7 @@ try {
     }
 
     $files = @(Get-ChildItem -LiteralPath $source -File |
-        Where-Object { $_.Extension -eq '.js' -or $_.Name -in @('newtab.html', 'newtab.css') })
+        Where-Object { $_.Extension -eq '.js' -or $_.Name -in @('newtab.html', 'newtab.css', 'settings-backup.css', 'export-settings.html') })
     foreach ($folder in @('icons', 'wallpapers')) {
         $files += Get-ChildItem -LiteralPath (Join-Path $source $folder) -Recurse -File
     }

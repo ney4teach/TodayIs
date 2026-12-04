@@ -271,7 +271,7 @@ async function refresh(){const revision=++readRevision;const account=await cloud
 function dock(){const d=$('#dock');d.replaceChildren();d.classList.toggle('right',state.alignX==='start');for(const [k,chars,label] of [['alignX',['←','•','→'],'По горизонтали'],['alignY',['↑','•','↓'],'По вертикали']]){const vals=['start','center','end'],i=vals.indexOf(state[k]);const b=btn(label+' · '+['начало','центр','конец'][i],chars.join(''),()=>change(s=>s[k]=vals[(vals.indexOf(s[k])+1)%3]));d.append(b)}
  for(const [key,label,fn] of [['manage','Режим управления',()=>change(s=>s.manage=!s.manage)],['sort','Автосортировка',()=>change(s=>{const order=[...s.order].sort((a,b)=>widths[s.tiles[b].size]*s.tiles[b].rows-widths[s.tiles[a].size]*s.tiles[a].rows||ids.indexOf(a)-ids.indexOf(b));if(packAll({...s,order}))s.order=order;else throw Error('Сортировка с текущими размерами не помещается')})],['settings','Настройки',settings]]){const b=btn(label,'',fn);b.append(icon(key));if(key==='manage'){b.classList.toggle('active',state.manage);b.setAttribute('aria-pressed',state.manage)}d.append(b)}}
 function selectField(label,options,value,fn){const q=el('select');for(const [k,t] of options){const o=el('option','',t);o.value=k;q.append(o)}q.value=value;q.onchange=()=>fn(q.value);field(label,q)}
-const settingsTitles={appearance:'Оформление',search:'Поиск',widgets:'Виджеты',account:'Аккаунт'};
+const settingsTitles={appearance:'Оформление',search:'Поиск',widgets:'Виджеты',account:'Профиль'};
 const wallpaperNames={'':'Без обоев',horizon:'Горизонт',aurora:'Сумерки'};
 let settingsPage='';
 
@@ -354,7 +354,7 @@ function showSettings(page){
   }else if(page==='weather'){
     weatherCityFields();
   }else{
-    const section=el('section','cloud-settings');section.id='cloud-settings';fields.append(section);renderCloud();
+    const section=el('section','cloud-settings');section.id='cloud-settings';fields.append(section);renderCloud();backupFields(fields);
   }
   if(navigate)dialog.scrollTop=0;
 }
