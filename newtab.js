@@ -110,7 +110,7 @@ function flatten(s){const out={};for(const [k,v] of Object.entries(s)){if(record
 async function change(fn){try{await navigator.locks.request('gntd-write',async()=>{const account=await cloudAccount(),raw=await dashboardData(account),s=unpack(raw),before=structuredClone(flatten(s));fn(s);if(!packAll(s))throw Error('Для такого размера нет места');const after=flatten(normalize(s)),set={},remove=[];
  for(const [k,v] of Object.entries(after))if(JSON.stringify(before[k])!==JSON.stringify(v))set[k]=v;
  for(const k of Object.keys(before))if(!(k in after))remove.push(k);
- await writeDashboard(account,set,remove);await refresh()})}catch(e){toast(e.message);syncStatus='Ошибка сохранения';updateStatus()}}
+ await writeDashboard(account,set,remove);await refresh()});return true}catch(e){toast(e.message);syncStatus='Ошибка сохранения';updateStatus()}}
 let widgetScalePreview = null;
 
 function updateWidgetScale() {

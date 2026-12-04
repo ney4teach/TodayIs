@@ -211,6 +211,53 @@ dialog[data-view="bookmark-search"] { width:min(620px,92vw) }
 
 
 /* Layout editor */
+/* Fit the original direct-child bookmark groups as well as newer bookmark panels.
+   Keep this scoped to the card so the bookmark settings retain their own layout. */
+.card[data-id="bookmarks"] > .inside:has(> .bookmark-theme) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-auto-rows:minmax(0,1fr);
+  gap:12px;
+  overflow:hidden;
+}
+.card[data-id="bookmarks"] > .inside > .bookmark-theme {
+  container: legacy-bookmark-group / size;
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  min-height:0;
+  padding:0;
+  border:0;
+}
+.card[data-id="bookmarks"] > .inside > .bookmark-theme:only-child { grid-column:1/-1; }
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-theme-heading { flex:none; min-width:0; }
+.card[data-id="bookmarks"] > .inside > .bookmark-theme h3 {
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+  font-size:.875em;
+}
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-grid {
+  flex:1;
+  min-height:0;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-rows:repeat(2,minmax(0,1fr));
+  gap:4px;
+  align-content:stretch;
+}
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-tile {
+  container: legacy-bookmark-tile / size;
+  min-height:0;
+  padding:0;
+  justify-content:center;
+}
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-mark { width:min(80cqmin,36px); height:min(80cqmin,36px); }
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-mark img { width:72%; height:72%; }
+.card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-label { display:none; }
+@container legacy-bookmark-group (max-height:76px) or (max-width:83px) {
+  .card[data-id="bookmarks"] > .inside > .bookmark-theme .bookmark-theme-heading { display:none; }
+}
+
 html,body{overflow-y:auto;overflow-x:hidden}
 #panel{position:relative;inset:auto;min-height:100vh;height:auto;padding:24px 24px 88px}
 #board{height:auto;flex-shrink:0}
