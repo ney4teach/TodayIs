@@ -14,7 +14,6 @@ body {
   --glass-control-rim: rgb(236 241 255 / 40%);
   --glass-control-glint: rgb(255 255 255 / 70%);
   --glass-control-muted: #dedde8;
-  --glass-settings-scrim: rgb(6 9 18 / 14%);
 }
 
 body.light {
@@ -33,12 +32,11 @@ body.light {
   --glass-control-rim: rgb(255 255 255 / 76%);
   --glass-control-glint: rgb(255 255 255 / 92%);
   --glass-control-muted: #403c50;
-  --glass-settings-scrim: rgb(46 53 81 / 13%);
 }
 
 #board > .card,
 #dock,
-#dialog,
+#dialog:not([data-view="settings"]),
 dialog.bookmark-confirm,
 :is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
   --glass-fill: var(--glass-window-fill);
@@ -58,7 +56,7 @@ dialog.bookmark-confirm,
 
 #board > .card:not([data-id="greeting"]),
 #dock,
-#dialog,
+#dialog:not([data-view="settings"]),
 dialog.bookmark-confirm,
 :is(.search-engine-menu, .search-history-panel, .settings-select-menu) {
   background:
@@ -84,19 +82,17 @@ dialog.bookmark-confirm,
   --glass-depth: rgb(0 0 0 / 45%);
 }
 
-#dialog {
+#dialog:not([data-view="settings"]) {
   --glass-blur: 22px;
-  --settings-surface: var(--glass-window-fill);
 }
 
-#dialog:not([data-view="wallpaper-editor"])::backdrop,
+#dialog:not([data-view="wallpaper-editor"], [data-view="settings"])::backdrop,
 dialog.bookmark-confirm::backdrop {
   background: var(--glass-scrim);
   backdrop-filter: blur(5px);
 }
 
 #dock,
-#dialog[data-view="settings"],
 .search-engine-menu {
   --glass-blur: 7px;
   --muted: var(--glass-control-muted);
@@ -120,11 +116,6 @@ dialog.bookmark-confirm::backdrop {
 
 #dock,
 .search-engine-menu { --glass-blur: 4px; }
-
-#dialog[data-view="settings"]::backdrop {
-  background: var(--glass-settings-scrim);
-  backdrop-filter: blur(3px);
-}
 
 @media (max-width: 540px) {
   #dock {

@@ -61,7 +61,8 @@ jobs:
           const liquidGlass = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/liquid-glass';
           const music = process.env.SCREENSHOT === 'music' || /^music\//.test(data.head?.ref || '');
           const layout = /^layout\/editor(?:-|$)/.test(data.head?.ref || '');
-          const settings = /^settings\//.test(data.head?.ref || '');
+          const settingsWidgets = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'codex/settings-redesign';
+          const settings = settingsWidgets || /^settings\//.test(data.head?.ref || '');
           const settingsDesign = process.env.SCREENSHOT === 'auto' && data.head?.ref === 'settings/two-column';
           const backup = /^settings\/config-backup(?:-|$)/.test(data.head?.ref || '');
           const dock = /^settings\/dock(?:-|$)/.test(data.head?.ref || '');
@@ -75,6 +76,7 @@ jobs:
           if (/\s/.test(ref)) throw new Error('Некорректная версия расширения.');
           appendFileSync(process.env.GITHUB_OUTPUT, 'activity=true\nref=' + ref + '\nlayout=' + layout + '\nmusic=' + music + '\nsettings=' + settings + '\ndock=' + dock + '\nbookmarks=' + bookmarks + '\nbackup=' + backup + '\nwallpaper=' + wallpaper + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'tasks=' + tasks + '\nsettings_design=' + settingsDesign + '\n');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'settings_widgets=' + settingsWidgets + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'liquid_glass=' + liquidGlass + '\n');
           appendFileSync(process.env.GITHUB_OUTPUT, 'overview=' + overview + '\n');
           NODE
@@ -92,6 +94,7 @@ jobs:
           LAYOUT_SCREENSHOT: ${{ steps.version.outputs.layout }}
           SETTINGS_SCREENSHOT: ${{ steps.version.outputs.settings }}
           SETTINGS_DESIGN_SCREENSHOT: ${{ steps.version.outputs.settings_design }}
+          SETTINGS_WIDGETS_SCREENSHOT: ${{ steps.version.outputs.settings_widgets }}
           BACKUP_SCREENSHOT: ${{ steps.version.outputs.backup }}
           DOCK_SCREENSHOT: ${{ steps.version.outputs.dock }}
           BOOKMARKS_SCREENSHOT: ${{ steps.version.outputs.bookmarks }}
@@ -198,6 +201,13 @@ jobs:
               return;
             }
             if (process.env.SETTINGS_SCREENSHOT === 'true') {
+              const settingsWidgets = process.env.SETTINGS_WIDGETS_SCREENSHOT === 'true';
+              if (settingsWidgets) {
+                await worker.evaluate(() => chrome.storage.sync.set({
+                  'gntd.theme': 'dark', 'gntd.wall': 'aurora', 'gntd.accentColor': '#d24d67',
+                  'gntd.hidden': ['quote', 'system', 'smartHome'],
+                }));
+              }
               if (process.env.SETTINGS_DESIGN_SCREENSHOT === 'true') {
                 await worker.evaluate(() => chrome.storage.sync.set({
                   'gntd.theme': 'dark', 'gntd.wall': 'aurora', 'gntd.widgetScale': 70,
@@ -219,6 +229,12 @@ jobs:
               }
               await revealDock(page);
               await page.getByRole('button', {name: 'Настройки', exact: true}).click();
+              if (settingsWidgets) {
+                await page.getByRole('button', {name: 'Виджеты', exact: true}).click();
+                await page.getByRole('switch', {name: 'Показывать виджет «Умный дом»', checked: false}).waitFor();
+                await page.screenshot({path:'todayis-activity.png',animations:'disabled'});
+                return;
+              }
               const wallpaperEntry = page.locator('#settings-wallpaper-link');
               if (process.env.SETTINGS_DESIGN_SCREENSHOT === 'true') {
                 await page.getByRole('heading', {name: 'Оформление', exact: true}).waitFor();
