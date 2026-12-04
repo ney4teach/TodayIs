@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -12,6 +12,7 @@ using System.Drawing.Imaging;
 class MediaHost
 {
     static GlobalSystemMediaTransportControlsSessionManager manager;
+    static GlobalSystemMediaTransportControlsSession pausedSession;
     static string displayed, stage;
     static int generation;
     static string coverKey, cover, tint;
@@ -86,10 +87,72 @@ class MediaHost
         catch (System.Runtime.InteropServices.COMException) { return false; }
     }
 
+    static GlobalSystemMediaTransportControlsSession YandexSession()
+    {
+        var sessions = manager.GetSessions();
+        for (int i = 0; i < sessions.Count; i++) {
+            var session = sessions[i];
+            try {
+                string id = (session.SourceAppUserModelId ?? "").ToLowerInvariant();
+                if ((id.Contains("yandex") && id.Contains("music")) ||
+                    (id.Contains("яндекс") && id.Contains("музык"))) return session;
+            } catch (System.Runtime.InteropServices.COMException) { }
+        }
+        return null;
+    }
+
+    static bool OpenYandexMusic()
+    {
+        string target = null;
+        foreach (var root in new[] { Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }) {
+            string folder = Environment.GetFolderPath(root);
+            if (String.IsNullOrEmpty(folder)) continue;
+            if (root == Environment.SpecialFolder.LocalApplicationData) folder = Path.Combine(folder,"Programs");
+            foreach (string file in new[] { "Яндекс Музыка.exe", "Yandex Music.exe", "YandexMusic.exe" }) {
+                string exe = Path.Combine(folder,"YandexMusic",file);
+                if (File.Exists(exe)) { target = exe; break; }
+            }
+            if (target != null) break;
+        }
+        if (target == null) {
+            using (var protocol = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey("yandexmusic")) {
+                if (protocol == null || protocol.GetValue("URL Protocol") == null) return false;
+            }
+            target = "yandexmusic://";
+        }
+        // Explorer launches the desktop app outside Chrome's native-host process tree.
+        var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        using (System.Diagnostics.Process.Start(explorer, "\"" + target + "\"")) { }
+        return true;
+    }
+
+    static object LaunchYandex()
+    {
+        stage = "Запуск Яндекс Музыки";
+        var session = YandexSession();
+        if (session == null && !OpenYandexMusic())
+            return new { message = "Установленная Яндекс Музыка не найдена." };
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (elapsed.ElapsedMilliseconds < 15000) {
+            if (session != null) {
+                try {
+                    var info = session.GetPlaybackInfo();
+                    if (IsPlaying(session) || (info != null && info.Controls != null &&
+                        info.Controls.IsPlayEnabled && Wait(session.TryPlayAsync())))
+                        return new { app = session.SourceAppUserModelId, message = "Яндекс Музыка включена" };
+                } catch (System.Runtime.InteropServices.COMException) { }
+            }
+            System.Threading.Thread.Sleep(500);
+            session = YandexSession();
+        }
+        return new { message = "Выберите трек в Яндекс Музыке, чтобы начать воспроизведение." };
+    }
+
     static object Respond(Dictionary<string,object> request)
     {
         stage = "Подключение к медиаслужбе";
         if (manager == null) manager = Wait(GlobalSystemMediaTransportControlsSessionManager.RequestAsync());
+        if ((string)request["action"] == "launchYandex") return LaunchYandex();
         stage = "Чтение списка плееров";
         var current = manager.GetCurrentSession();
         var list = manager.GetSessions();
@@ -121,6 +184,9 @@ class MediaHost
         }).ToArray();
         string pin = request.ContainsKey("pin") ? request["pin"] as string : null;
         string handle = request.ContainsKey("handle") ? request["handle"] as string : null;
+        // Keep the exact session paused by this widget until it closes or the user selects a source.
+        if (!String.IsNullOrEmpty(pin) || (pausedSession != null && !apps.ContainsKey(pausedSession)))
+            pausedSession = null;
         var session = sessions.FirstOrDefault(s => s == current);
         if (session == null && current != null) {
             try {
@@ -132,7 +198,8 @@ class MediaHost
             var matches = sessions.Where(s => apps[s] == pin).ToArray();
             session = matches.FirstOrDefault(s => handles[s] == handle);
             if (session == null && matches.Length == 1 && String.IsNullOrEmpty(handle)) session = matches[0];
-        } else if (!IsPlaying(session))
+        } else if (pausedSession != null) session = pausedSession;
+        else if (!IsPlaying(session))
             session = sessions.FirstOrDefault(IsPlaying) ?? session ?? sessions.FirstOrDefault();
         string sourceId = session == null ? null : handles[session];
         if (displayed != sourceId) { displayed = sourceId; generation++; coverKey = null; }
@@ -165,7 +232,10 @@ class MediaHost
                         && Wait(session.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(seconds).Ticks));
                     break;
                 case "play": accepted = controls != null && controls.IsPlayEnabled && Wait(session.TryPlayAsync()); break;
-                case "pause": accepted = controls != null && controls.IsPauseEnabled && Wait(session.TryPauseAsync()); break;
+                case "pause":
+                    accepted = controls != null && controls.IsPauseEnabled && Wait(session.TryPauseAsync());
+                    if (accepted && String.IsNullOrEmpty(pin)) pausedSession = session;
+                    break;
                 case "next": accepted = controls != null && controls.IsNextEnabled && Wait(session.TrySkipNextAsync()); break;
                 case "previous": accepted = controls != null && controls.IsPreviousEnabled && Wait(session.TrySkipPreviousAsync()); break;
             }
@@ -201,6 +271,7 @@ class MediaHost
                     try { response = Respond(json.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(bytes))); }
                     catch (Exception ex) {
                         manager = null;
+                        pausedSession = null;
                         response = new { status = "error", detail = stage + " · 0x" + ex.HResult.ToString("X8") + " · " + ex.Message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() };
                     }
                     bytes = Encoding.UTF8.GetBytes(json.Serialize(response));
