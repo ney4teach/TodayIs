@@ -1476,12 +1476,9 @@ function settingsGroup(title,host=fields) {
 function themeFields(host) {
   const group=el('fieldset','settings-theme');
   group.id='settings-theme';
-  group.append(el('legend','settings-visually-hidden','Тема'));
-  const row=el('div','settings-setting-row');
-  const title=el('span','','Тема');
-  title.setAttribute('aria-hidden','true');
+  group.append(el('legend','settings-control-title','Тема'));
   const options=el('div','settings-theme-options');
-  for(const [value,title] of [['dark','Тёмная'],['light','Светлая'],['system','Системная']]){
+  for(const [value,title] of [['system','Системная'],['light','Светлая'],['dark','Тёмная']]){
     const label=el('label');
     const radio=input(value,'radio');
     radio.name='todayis-theme';
@@ -1496,8 +1493,7 @@ function themeFields(host) {
     label.append(radio,el('span','',title));
     options.append(label);
   }
-  row.append(title,options);
-  group.append(row);
+  group.append(options);
   host.append(group);
 }
 
@@ -1522,7 +1518,8 @@ function accentFields(host) {
     await change(s=>s.accentMode=value);
     syncAccentFields();
   };
-  const field=el('label','field settings-setting-row','Акцентный цвет');
+  const field=el('label','field settings-accent-mode');
+  field.append(el('span','settings-control-title','Акцентный цвет'));
   field.append(mode);
   host.append(field);
   const palette = el('fieldset','accent-palette');
@@ -1547,7 +1544,7 @@ function accentFields(host) {
   syncAccentFields();
 }
 
-function wallpaperSetting() {
+function wallpaperSetting(host) {
   const link=btn('Выбрать обои','',()=>showSettings('wallpaper'),'settings-wallpaper-link');
   link.id='settings-wallpaper-link';
   const preview=el('span','settings-wallpaper-preview');
@@ -1556,13 +1553,13 @@ function wallpaperSetting() {
     const image=el('img');
     image.src=source;
     image.alt='';
-    image.onerror=()=>preview.replaceChildren(icon('appearance'));
+    image.onerror=()=>preview.replaceChildren(el('span','','Предпросмотр недоступен'));
     preview.append(image);
-  }else preview.append(icon('appearance'));
+  }else preview.textContent='Без обоев';
   const action=el('span','settings-wallpaper-action','Выбрать обои');
   action.append(icon('searchChevron'));
   link.append(preview,action);
-  settingsGroup('Обои').append(link);
+  settingsGroup('Обои',host).append(link);
 }
 
 
@@ -1574,6 +1571,7 @@ function showSettings(page,target,fromSearch=false){
   settingsPage=page;
   const widgetPage=widgetSettings.includes(page);
   const wallpaperPage=page==='wallpaper';
+  const parentPage=widgetPage?'widgets':wallpaperPage?'appearance':'';
   modal('Настройки','settings');
   if(!settingsNavigation?.navigation.isConnected)settingsNavigation=mountSettingsNavigation();
   if(fromSearch||opening)settingsNavigation.reset();
@@ -1582,24 +1580,32 @@ function showSettings(page,target,fromSearch=false){
     if(section.dataset.section===selected)section.setAttribute('aria-current','page');
     else section.removeAttribute('aria-current');
   }
-  if(widgetPage)fields.append(btn('К списку виджетов','‹ Все виджеты',()=>{
-    showSettings('widgets','[data-page="'+page+'"]');
-  },'settings-back'));
-  if(wallpaperPage)fields.append(btn('К оформлению','‹ Оформление',()=>{
-    showSettings('appearance','#settings-wallpaper-link');
-  },'settings-back'));
+  const header=el('div','settings-page-heading');
+  if(parentPage){
+    const text=widgetPage?'Все виджеты':'Оформление';
+    const back=btn(text,text,()=>showSettings(parentPage,widgetPage?'[data-page="'+page+'"]':'#settings-wallpaper-link'),'settings-back');
+    back.prepend(icon('searchChevron'));
+    header.append(back);
+  }
   const heading=el('h3','settings-page-title',wallpaperPage?'Обои':settingsTitles[page]||names[page]);
   heading.id='settings-page-title';
   heading.tabIndex=-1;
-  fields.append(heading);
+  header.append(heading);
+  if(page==='widgets')header.append(el('p','settings-page-description','Выберите, какие карточки видны на новой вкладке.'));
+  fields.append(header);
   if(page==='layout'){
     ready=renderLayouts();
   }else if(page==='appearance'){
-    const colors=settingsGroup('Тема и цвет');
+    const appearance=el('div','settings-appearance');
+    const controls=el('div','settings-appearance-controls');
+    const colors=el('div','settings-color-controls');
+    fields.append(appearance);
+    appearance.append(controls);
+    controls.append(colors);
     themeFields(colors);
     accentFields(colors);
-    wallpaperSetting();
-    widgetScaleField(settingsGroup('Размеры'));
+    widgetScaleField(controls);
+    wallpaperSetting(appearance);
   }else if(wallpaperPage){
     wallpaperEditor.fieldsForSettings();
   }else if(page==='search'){
@@ -1613,10 +1619,21 @@ function showSettings(page,target,fromSearch=false){
       toggle.className='settings-switch';
       toggle.id='visible-'+id;
       toggle.setAttribute('aria-label','Показывать виджет «'+names[id]+'»');
-      const label=el('label','settings-widget-name',names[id]);
-      label.htmlFor=toggle.id;
-      if(paths[id])label.prepend(icon(id));
-      row.append(label);
+      toggle.setAttribute('role','switch');
+      const name=el('span','settings-widget-title',names[id]);
+      const glyph=el('span','settings-widget-icon');
+      glyph.append(icon(id==='greeting'?'account':id));
+      if(widgetSettings.includes(id)){
+        const open=btn('Настроить виджет «'+names[id]+'»','',()=>showSettings(id),'settings-widget-name settings-row-action');
+        open.dataset.page=id;
+        open.append(glyph,name,icon('searchChevron'));
+        row.append(open);
+      }else{
+        const label=el('label','settings-widget-name');
+        label.htmlFor=toggle.id;
+        label.append(glyph,name);
+        row.append(label);
+      }
       toggle.checked=!state.hidden.includes(id);toggle.onchange=async()=>{
         const restoreFocus=document.activeElement===toggle;
         await change(s=>{s.hidden=toggle.checked?s.hidden.filter(k=>k!==id):[...new Set([...s.hidden,id])]});
@@ -1626,12 +1643,9 @@ function showSettings(page,target,fromSearch=false){
           if(restoreFocus&&document.activeElement===document.body)current.focus();
         }
       };
-      row.append(toggle);
-      if(widgetSettings.includes(id)){
-        const open=btn('Настроить виджет «'+names[id]+'»','Настроить',()=>showSettings(id),'settings-row-action');
-        open.append(icon('searchChevron'));
-        open.dataset.page=id;row.append(open);
-      }
+      const switchLabel=el('label','settings-widget-toggle');
+      switchLabel.append(toggle);
+      row.append(switchLabel);
       list.append(row);
     }
   }else if(page==='smartHome'){smartHome.settings(fields);
