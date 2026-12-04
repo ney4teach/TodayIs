@@ -86,33 +86,8 @@ jobs:
           try {
             const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
             if (process.env.MUSIC_SCREENSHOT === 'true') {
-              await context.addInitScript(() => {
-                if (!globalThis.chrome?.runtime?.connectNative) return;
-                let timer;
-                chrome.runtime.connectNative = () => {
-                  let onMessage;
-                  return {
-                    onMessage: {addListener: callback => { onMessage = callback; }},
-                    onDisconnect: {addListener() {}},
-                    disconnect() { clearTimeout(timer); },
-                    postMessage() {
-                      timer = setTimeout(() => onMessage({
-                        status: 'active', title: 'Ночной маршрут', artist: 'Тихий город',
-                        sourceId: 'demo', sources: [{id:'demo', app:'demo', label:'Музыка'}],
-                        playing: true, pause: true, play: true, previous: true, next: true,
-                        seek: true, start: 0, lower: 0, end: 224, upper: 224, position: 84,
-                      }), 0);
-                    },
-                  };
-                };
-              });
-              const page = await context.newPage();
-              await page.goto('chrome-extension://' + new URL(worker.url()).hostname + '/newtab.html');
-              const player = page.locator('[data-id="music"]');
-              await player.getByText('Ночной маршрут', {exact:true}).waitFor();
-              await player.locator('.music-record').waitFor();
-              await player.locator('.system-controls .play svg').waitFor();
-              await player.screenshot({path:'todayis-activity.png',animations:'disabled'});
+              const {captureMusicPause} = await import('./extension/tools/music-pause-screenshot.mjs');
+              await captureMusicPause(context, worker, 'todayis-activity.png');
               return;
             }
 

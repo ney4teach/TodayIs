@@ -12,6 +12,7 @@ using System.Drawing.Imaging;
 class MediaHost
 {
     static GlobalSystemMediaTransportControlsSessionManager manager;
+    static GlobalSystemMediaTransportControlsSession pausedSession;
     static string displayed, stage;
     static int generation;
     static string coverKey, cover, tint;
@@ -183,6 +184,9 @@ class MediaHost
         }).ToArray();
         string pin = request.ContainsKey("pin") ? request["pin"] as string : null;
         string handle = request.ContainsKey("handle") ? request["handle"] as string : null;
+        // Keep the exact session paused by this widget until it closes or the user selects a source.
+        if (!String.IsNullOrEmpty(pin) || (pausedSession != null && !apps.ContainsKey(pausedSession)))
+            pausedSession = null;
         var session = sessions.FirstOrDefault(s => s == current);
         if (session == null && current != null) {
             try {
@@ -194,7 +198,8 @@ class MediaHost
             var matches = sessions.Where(s => apps[s] == pin).ToArray();
             session = matches.FirstOrDefault(s => handles[s] == handle);
             if (session == null && matches.Length == 1 && String.IsNullOrEmpty(handle)) session = matches[0];
-        } else if (!IsPlaying(session))
+        } else if (pausedSession != null) session = pausedSession;
+        else if (!IsPlaying(session))
             session = sessions.FirstOrDefault(IsPlaying) ?? session ?? sessions.FirstOrDefault();
         string sourceId = session == null ? null : handles[session];
         if (displayed != sourceId) { displayed = sourceId; generation++; coverKey = null; }
@@ -227,7 +232,10 @@ class MediaHost
                         && Wait(session.TryChangePlaybackPositionAsync(TimeSpan.FromSeconds(seconds).Ticks));
                     break;
                 case "play": accepted = controls != null && controls.IsPlayEnabled && Wait(session.TryPlayAsync()); break;
-                case "pause": accepted = controls != null && controls.IsPauseEnabled && Wait(session.TryPauseAsync()); break;
+                case "pause":
+                    accepted = controls != null && controls.IsPauseEnabled && Wait(session.TryPauseAsync());
+                    if (accepted && String.IsNullOrEmpty(pin)) pausedSession = session;
+                    break;
                 case "next": accepted = controls != null && controls.IsNextEnabled && Wait(session.TrySkipNextAsync()); break;
                 case "previous": accepted = controls != null && controls.IsPreviousEnabled && Wait(session.TrySkipPreviousAsync()); break;
             }
@@ -263,6 +271,7 @@ class MediaHost
                     try { response = Respond(json.Deserialize<Dictionary<string,object>>(Encoding.UTF8.GetString(bytes))); }
                     catch (Exception ex) {
                         manager = null;
+                        pausedSession = null;
                         response = new { status = "error", detail = stage + " · 0x" + ex.HResult.ToString("X8") + " · " + ex.Message.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() };
                     }
                     bytes = Encoding.UTF8.GetBytes(json.Serialize(response));

@@ -1,0 +1,54 @@
+name: Media host pause checks
+
+on:
+  push:
+    branches: ['music/**']
+    paths: ['media-host/**', 'system-music.js', 'tools/music-pause-screenshot.mjs', '.github/workflows/media-host-tests.yml']
+  pull_request:
+    paths: ['media-host/**', 'system-music.js', 'tools/music-pause-screenshot.mjs', '.github/workflows/media-host-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test media-host/tests/session-selection.test.mjs
+  widget:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-package-lock playwright@1.58.2
+      - run: npx playwright install --with-deps chromium
+      - name: Check pause controls and capture the card
+        run: |
+          xvfb-run -a node --input-type=module <<'NODE'
+          import {resolve} from 'node:path';
+          import {chromium} from 'playwright';
+          import {captureMusicPause} from './tools/music-pause-screenshot.mjs';
+          const extension = resolve('.');
+          const context = await chromium.launchPersistentContext('', {
+            channel: 'chromium', headless: false, locale: 'ru-RU',
+            viewport: {width: 1280, height: 820},
+            args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+          });
+          try {
+            const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+            await captureMusicPause(context, worker, 'music-auto-pause.png');
+          } finally { await context.close(); }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: music-auto-pause
+          path: music-auto-pause.png
+          if-no-files-found: error
