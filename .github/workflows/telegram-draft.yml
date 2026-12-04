@@ -7,6 +7,11 @@ on:
         description: Ссылка на PR или релиз Today Is
         required: true
         type: string
+      screenshot:
+        description: Сценарий скриншота
+        type: choice
+        default: auto
+        options: [auto, 'off']
       summary:
         description: Короткое описание для подписчиков, если нужно заменить текст из GitHub
         type: string
@@ -21,8 +26,49 @@ permissions:
 jobs:
   preview:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
+      - name: Выбрать кадр компактных закладок
+        id: version
+        env:
+          SOURCE_URL: ${{ inputs.source }}
+          SCREENSHOT: ${{ inputs.screenshot }}
+          IMAGE_URL: ${{ inputs.image_url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { appendFileSync } from 'node:fs';
+          if (process.env.SCREENSHOT === 'off' || process.env.IMAGE_URL.trim()) process.exit(0);
+          const match = /^https:\/\/github\.com\/ney4teach\/TodayIs\/pull\/([1-9]\d*)\/?$/i.exec(process.env.SOURCE_URL.trim());
+          if (!match) process.exit(0);
+          const response = await fetch('https://api.github.com/repos/ney4teach/TodayIs/pulls/' + match[1], {
+            signal: AbortSignal.timeout(20000),
+            headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN, Accept: 'application/vnd.github+json' },
+          });
+          if (!response.ok) throw Error('GitHub не вернул версию PR.');
+          const data = await response.json();
+          if (data.head?.ref !== 'layout/editor-short-window') process.exit(0);
+          if (data.head.repo.full_name !== 'ney4teach/TodayIs' || !/^[a-f0-9]{40}$/.test(data.head.sha)) throw Error('Неверная версия расширения.');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'capture=true\nref=' + data.head.sha + '\n');
+          NODE
+      - uses: actions/checkout@v4
+        if: steps.version.outputs.capture == 'true'
+        with:
+          ref: ${{ steps.version.outputs.ref }}
+          path: extension
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        if: steps.version.outputs.capture == 'true'
+        with:
+          node-version: 22
+      - name: Снять кадр на версии из PR
+        if: steps.version.outputs.capture == 'true'
+        env:
+          LAYOUT_QA_ROOT: extension
+        run: |
+          npm install --no-save --no-package-lock playwright@1.58.2
+          npx playwright install --with-deps chromium
+          node extension/tools/layout-qa.mjs
       - name: Отправить черновик в личку
         env:
           SOURCE_URL: ${{ inputs.source }}
@@ -31,9 +77,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_PREVIEW_CHAT_ID }}
+          LOCAL_IMAGE: ${{ steps.version.outputs.capture == 'true' && 'build/layout-qa/bookmarks-dark.png' || '' }}
         run: |
           node --input-type=module <<'NODE'
-          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID } = process.env;
+          import { readFile } from 'node:fs/promises';
+          const { SOURCE_URL, POST_SUMMARY, IMAGE_URL, GH_TOKEN, BOT_TOKEN, CHAT_ID, LOCAL_IMAGE } = process.env;
           const requestOptions = { signal: AbortSignal.timeout(20000), redirect: 'error' };
 
           async function sendPreview() {
@@ -54,16 +102,19 @@ jobs:
             if (!response.ok) throw new Error('GitHub не вернул источник. HTTP ' + response.status);
             const sourceData = await response.json();
             const title = (sourceData.title || sourceData.name || sourceData.tag_name).trim();
-            const summary = POST_SUMMARY.trim() || sourceData.body?.trim();
+            const subscribers = /^## Для подписчиков\s*\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(sourceData.body || '')?.[1]?.trim();
+            const summary = POST_SUMMARY.trim() || subscribers || sourceData.body?.trim();
             if (!summary) throw new Error('В источнике нет описания. Заполните поле summary.');
 
             const image = IMAGE_URL.trim();
+            const localImage = LOCAL_IMAGE ? await readFile(LOCAL_IMAGE) : null;
+            const hasImage = Boolean(image || localImage);
             if (image && !/^https:\/\/[^\s]+$/i.test(image)) {
               throw new Error('Для скриншота нужна прямая HTTPS-ссылка.');
             }
 
-            const text = ['Черновик для Today Is', title, summary, sourceData.html_url].join('\n\n');
-            if (text.length > (image ? 1024 : 4096)) {
+            const text = ['Черновик для Today Is', title, summary].join('\n\n');
+            if (text.length > (hasImage ? 1024 : 4096)) {
               throw new Error('Черновик слишком длинный. Сократите его через поле summary.');
             }
             const payload = image
@@ -72,12 +123,20 @@ jobs:
 
             let telegram;
             try {
+              let body = JSON.stringify(payload);
+              let headers = { 'Content-Type': 'application/json' };
+              if (localImage) {
+                body = new FormData();
+                body.set('chat_id', CHAT_ID);
+                body.set('caption', text);
+                body.set('photo', new Blob([localImage], {type:'image/png'}), 'todayis-bookmarks.png');
+                headers = undefined;
+              }
               telegram = await fetch('https://api.telegram.org/bot' + BOT_TOKEN + '/' +
-                (image ? 'sendPhoto' : 'sendMessage'), {
+                (hasImage ? 'sendPhoto' : 'sendMessage'), {
                 ...requestOptions,
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
+                headers, body,
               });
             } catch {
               throw new Error('Telegram не ответил. Проверьте личку перед повторным запуском.');
