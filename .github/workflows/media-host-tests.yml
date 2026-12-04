@@ -21,7 +21,7 @@ jobs:
           node-version: '22'
       - run: node --test media-host/tests/session-selection.test.mjs
   widget:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4

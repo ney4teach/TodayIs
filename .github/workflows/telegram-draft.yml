@@ -29,7 +29,7 @@ permissions:
 jobs:
   capture:
     if: inputs.image_url == '' && inputs.screenshot != 'off'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     outputs:
       activity: ${{ steps.version.outputs.activity }}
@@ -83,6 +83,8 @@ jobs:
             channel: 'chromium', headless: true, locale: 'ru-RU', viewport: {width: 1280, height: 820},
             args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
           });
+          await capture();
+          async function capture() {
           try {
             const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
             if (process.env.MUSIC_SCREENSHOT === 'true') {
@@ -93,6 +95,7 @@ jobs:
 
           } finally {
             await context.close();
+          }
           }
           NODE
       - uses: actions/upload-artifact@v4
