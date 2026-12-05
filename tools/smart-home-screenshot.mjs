@@ -224,6 +224,13 @@ try {
   const quickRows = await quick.getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().top));
   assert.equal(quickRows[0],quickRows[1]);
   assert.ok(quickRows[2]>quickRows[1]);
+  const normal = await page.addStyleTag({content:'.card[data-id=smartHome] {width:386px!important}'});
+  assert.ok(await quick.getByRole('button').evaluateAll(buttons => buttons.every(button => {
+    const name = button.querySelector('.smart-home-quick-name');
+    const indicator = button.querySelector('.smart-home-quick-switch');
+    return name.clientWidth >= name.scrollWidth && name.getBoundingClientRect().top >= indicator.getBoundingClientRect().bottom;
+  })),'Device names use the full row below the switches');
+  await normal.evaluate(node => node.remove());
   const tall = await page.addStyleTag({content:'.card[data-id=smartHome] {height:300px!important}'});
   const tallHeader = await tile.locator('.smart-home-open').boundingBox();
   const tallFavorites = await quick.boundingBox();
