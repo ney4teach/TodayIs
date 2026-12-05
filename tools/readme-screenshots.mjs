@@ -4,13 +4,24 @@ import {resolve,dirname} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 
-export async function captureReadme(context,worker,output,{all=false}={}) {
+export async function captureReadme(context,worker,output,{all=false,showSmartHome=false}={}) {
   await mkdir(all?output:dirname(output),{recursive:true});
   await context.route(/^https?:\/\//,route=>{
     if(route.request().url().endsWith('/auth/providers'))return route.fulfill({json:{telegram:false}});
     return route.abort();
   });
-  await context.addInitScript(()=>{
+  await context.addInitScript(showSmartHome=>{
+    if(showSmartHome && globalThis.chrome?.runtime?.sendMessage){
+      const send=chrome.runtime.sendMessage.bind(chrome.runtime);
+      chrome.runtime.sendMessage=(message,...args)=>{
+        if(message?.type==='smart-home' && message.op==='quick') return Promise.resolve({ok:true,items:[
+          {key:'device:strip',name:'Подсветка',artwork:'strip',power:true,available:true},
+          {key:'device:kettle',name:'Чайник',artwork:'kettle',power:false,available:true},
+          {key:'device:humidifier',name:'Увлажнитель',artwork:'humidifier',power:false,available:true},
+        ]});
+        return send(message,...args);
+      };
+    }
     if(!globalThis.chrome?.runtime?.connectNative)return;
     chrome.runtime.connectNative=()=>{
       let listener;
@@ -19,8 +30,8 @@ export async function captureReadme(context,worker,output,{all=false}={}) {
           title:'Ночной маршрут',artist:'Тихий город',sources:[{id:'demo',app:'Demo',label:'Тестовый плеер'}],
           playing:false,play:true,pause:true,previous:true,next:true,seek:true,start:0,end:224,position:84}),0);}};
     };
-  });
-  await worker.evaluate(async()=>{
+  },showSmartHome);
+  await worker.evaluate(async(showSmartHome)=>{
     const now=Date.now(),date=new Date(),stamp=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
     const today=stamp(date),last=stamp(new Date(date.getFullYear(),date.getMonth()+2,0));
     const records={'gntd.theme':'dark','gntd.wall':'horizon','gntd.widgetScale':85,'gntd.hidden':['smartHome'],
@@ -33,6 +44,10 @@ export async function captureReadme(context,worker,output,{all=false}={}) {
       'gntd.tasks.demo-2':{id:'demo-2',text:'Полить растения',listId:'home',done:false,position:1},
       'gntd.events.schedule':{id:'schedule',text:'Мой график 2/2',date:stamp(new Date(date.getFullYear(),date.getMonth(),1)),schedule:{until:last,cycle:[{kind:'day',from:'08:00',to:'20:00'},{kind:'day',from:'08:00',to:'20:00'},{kind:'off'},{kind:'off'}]}},
       'gntd.events.meeting':{id:'meeting',text:'Обсудить планы на неделю',date:today}};
+    if(showSmartHome){
+      records['gntd.hidden']=['system'];
+      records['gntd.order']=['greeting','clock','search','weather','bookmarks','calendar','tasks','quote','music','smartHome','system'];
+    }
     ['Работа','Почитать','Отдых','Инструменты'].forEach((title,i)=>{
       const id='demo-'+i;records['gntd.linkCategories.'+id]={id,title,order:i};
       ['github.com','wikipedia.org','music.yandex.ru','youtube.com'].forEach((host,j)=>{
@@ -45,12 +60,13 @@ export async function captureReadme(context,worker,output,{all=false}={}) {
       {host:'youtube.com',start:now-5*3600000,end:now-4.5*3600000},
       {host:'t.me',start:now-6*3600000,end:now-5.8*3600000},
       {host:'wikipedia.org',start:now-7*3600000,end:now-6.5*3600000}]}});
-  });
+  },showSmartHome);
   const page=await context.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto('chrome-extension://'+new URL(worker.url()).hostname+'/newtab.html');
   await page.locator('[data-id=bookmarks] .bookmark-tile').first().waitFor();
   await page.getByText('Ночной маршрут',{exact:true}).waitFor();
+  if(showSmartHome) await page.getByRole('button',{name:'Увлажнитель',exact:true}).waitFor();
   const shot=async name=>{
     await page.evaluate(()=>document.fonts.ready);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));

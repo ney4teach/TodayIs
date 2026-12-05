@@ -678,9 +678,6 @@ dialog[data-view="bookmark-search"] { width:min(620px,92vw) }
   container:music / size;
   --music-accent:var(--soft);
   --music-rim:color-mix(in srgb,var(--ink) 24%,transparent);
-  background:linear-gradient(142deg,color-mix(in srgb,var(--accent) 19%,var(--surface)),var(--surface) 60%);
-  border-color:var(--music-rim);
-  box-shadow:inset 0 1px 1px var(--music-rim),inset 0 -1px 0 var(--line);
 }
 .card[data-id=music] .inside{overflow:hidden;justify-content:center;gap:5px;padding:clamp(7px,9cqh,18px) clamp(10px,4cqw,22px)}
 .card[data-id=music] .inside:has(.system-track,.music-empty)>.cap{display:none}
@@ -916,8 +913,6 @@ dialog.bookmark-confirm { width:min(320px,92vw) }
   background: var(--surface);
 }
 .card[data-id=greeting] .inside {
-  --greet-paper: #ecdfcd;
-  --greet-ink: #473021;
   position: relative;
   isolation: isolate;
   display: grid;
@@ -926,13 +921,7 @@ dialog.bookmark-confirm { width:min(320px,92vw) }
   gap: 0;
   padding: 0;
   overflow: hidden;
-  background: var(--greet-paper);
-  color: var(--greet-ink);
-  transition: background-color .35s ease, color .35s ease;
 }
-.card[data-id=greeting] [data-scene=day] { --greet-paper: #649095; --greet-ink: #101f22; }
-.card[data-id=greeting] [data-scene=evening] { --greet-paper: #9f5146; --greet-ink: #fff9f2; }
-.card[data-id=greeting] [data-scene=night] { --greet-paper: #21314a; --greet-ink: #fbf6ee; }
 .greet-copy {
   min-width: 0;
   max-height: 100%;
@@ -964,7 +953,6 @@ dialog.bookmark-confirm { width:min(320px,92vw) }
   grid-column: 2;
   height: 100%;
   overflow: hidden;
-  border-radius: 44% 0 0 44% / 72% 0 0 72%;
 }
 .greet-picture {
   position: absolute;
@@ -988,7 +976,6 @@ dialog.bookmark-confirm { width:min(320px,92vw) }
   }
   .greet-art {
     grid-column: 1;
-    border-radius: 52% 48% 0 0 / 24% 20% 0 0;
   }
   .greet-title { font-size: clamp(1em, 8cqw, 2em); }
 }
@@ -1015,7 +1002,7 @@ dialog.bookmark-confirm { width:min(320px,92vw) }
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .card[data-id=greeting] .inside, .greet-picture { transition: none; }
+  .greet-picture { transition: none; }
 }
 
 /* Search stays on one line at the minimum card width. */

@@ -74,14 +74,18 @@ test('empty installation can be backed up and restored',async()=>{
   assert.equal((await run('TodayIsBackup.capture()')).format,'todayis-settings');
   assert.deepEqual(sync,{unrelated:'keep'});
 });
-test('wallpaper, layout slots, calendar shifts and search history survive a full round trip',async()=>{
+test('appearance, layout slots, calendar shifts and search history survive a full round trip',async()=>{
   const {run,local,sync,web} = setup();
+  sync['gntd.font']='verdana';
+  sync['gntd.textSize']='extra-large';
   sync['gntd.events.shift']={id:'shift',text:'Работа',date:'2026-11-27',shift:{kind:'day',start:'08:00',end:'20:00'}};
   const before=await run('TodayIsBackup.capture()');
   await run(`TodayIsBackup.restore(${JSON.stringify(incoming)})`);
   await run(`TodayIsBackup.restore(${JSON.stringify(before)})`);
   assert.equal(local['todayis.deviceWallpaper'].name,'Space');
   assert.equal(local.todayIsLayouts.length,3);
+  assert.equal(sync['gntd.font'],'verdana');
+  assert.equal(sync['gntd.textSize'],'extra-large');
   assert.equal(sync['gntd.events.shift'].shift.start,'08:00');
   assert.equal(web.get('todayis.searchHistory'),'["Today Is"]');
 });
